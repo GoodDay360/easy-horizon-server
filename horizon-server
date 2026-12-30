@@ -30,7 +30,8 @@
 # beside this script; HORIZON_SERVER_HOME picks another.
 set -euo pipefail
 
-REPO=${EASY_HORIZON_REPO:-GoodDay360/easy-horizon}
+# The releases everything downloads from: this repository's (easy-release.yml builds them).
+REPO=${EASY_HORIZON_REPO:-GoodDay360/easy-horizon-server}
 GAME_VERSION=26.4.1
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ -n "${HORIZON_SERVER_HOME:-}" ]; then
