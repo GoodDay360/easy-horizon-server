@@ -41,6 +41,8 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
                 now = s.enable;
             })
             .map_err(fail)?;
+            // A level that backed off tries again at once, on or off.
+            super::mobs::clear_backoff();
             if !now {
                 stats::clear_levels();
             }
@@ -49,6 +51,7 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
         }
         "async.config.reload" => {
             super::reload().map_err(fail)?;
+            super::mobs::clear_backoff();
             game.system_message(Text::literal("Async: server.toml [async] reloaded"));
             if !super::enabled() {
                 stats::clear_levels();

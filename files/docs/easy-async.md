@@ -40,17 +40,23 @@ These always keep the serial tick:
 - foxes, shulkers and mannequins
 - the types on `synchronized_entities`, and mod types not on `compatible_entities`
 - a pass in which a lingering potion cloud doses mobs between their turns
-- every mob, while a mod listens to a hook that a mob's turn asks on almost every move: its speed,
-  friction, jumps, falls, ladders, path types, targeting, what may see it or what it may break,
-  breathing, despawning, sleeping, taming, babies or effect ticks; or while a mod gives entities
-  parts. `/async stats` names the hook.
+- every mob, while a mod listens to one of the few hooks a parallel turn can't notice: a mod
+  block's `block_step_on`, `mob_despawn`, `can_continue_sleeping` or `apply_effect_tick`; or while
+  a mod gives entities parts. `/async stats` names the hook.
 
 Mod code only runs on the server thread, and a parallel turn must never skip it. So a turn worked out
-ahead runs with a tripwire: if it reaches a hook a mod listens to, the turn is thrown away whole and
-the mob takes its normal serial turn, where the mod is called as usual. A mod that hears only damage,
-knockback, healing, totems, shields, deaths or loot sends back just the mobs it would hear (the ones
-hurt, healed or killed that tick); the rest stay parallel. A mod that hooks none of these (chat,
-commands, blocks, items, maps) leaves parallel ticking on.
+ahead runs with a tripwire: if it reaches any hook a mod listens to (damage, healing, deaths, loot,
+targeting, speed, friction, jumps, falls, breathing, ladders, path types, a mod block's step, fall,
+bounce or inside, and the rest), the turn is thrown away whole and the mob takes its normal serial
+turn, where the mod is called as usual. A mod that hears damage or deaths sends back just the mobs
+it would hear that tick; the rest stay parallel. A mod that hooks none of these (chat, commands,
+blocks, items, maps) leaves parallel ticking on.
+
+When more than half of a level's parallel turns trip in one pass (a mod hears something nearly
+every mob does, like its speed), the helpers did that work for nothing. The level then stays serial
+for 20 ticks and tries again; each time it trips that much again the wait doubles, up to 1200 ticks
+(a minute). A pass that mostly runs in parallel resets it, and so do `/async config toggle` and
+`reload`. `/async stats` shows the wait.
 
 Items, experience orbs, TNT, projectiles, minecarts, boats and falling blocks tick as before.
 

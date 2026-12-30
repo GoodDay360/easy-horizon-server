@@ -102,72 +102,27 @@ fn immediate_targets(event: &MobEvent, out: &mut Vec<u32>) {
 }
 
 /// The mod hooks a turn ahead can't notice, each with its name for `/async stats`: while a mod
-/// listens to any of them, the whole pass ticks serially. Upstream's own list of the hooks a turn
-/// calls (`horizon-mod-api-gen`'s `MOB_TURN` and `MOB_TURN_QUEUED`), with the ones the loop asks
-/// around a turn (despawn, sleeping) and the ones the game's view of a mob only carries when they
-/// are listened (`world_view.rs`: taming, breaking blocks, babies, effect ticks), less the hooks
-/// the tripwire catches ([`TRIPWIRE_DAMAGE`], and `listened` on an armed thread): a turn ahead
-/// that reaches one of those is thrown away instead. Most of these are asked on every move (speed,
-/// friction, ladders, path types), so a turn ahead would trip on nearly every mob anyway.
+/// listens to any of them, the whole pass ticks serially. Every other hook a turn can reach asks
+/// a gate the tripwire answers (`listened`, `has_part_hook` behind `block_listens`, the dispatch's
+/// own listener list, [`TRIPWIRE_DAMAGE`], [`TripwireMobHooks`]), so a turn ahead that reaches one
+/// is thrown away instead. These stay:
+/// - `block_step_on`: a mod block's `Block.stepOn`, fired from the turn through generated code
+///   whose gate this file can't see;
+/// - `mob_despawn` and `can_continue_sleeping`: asked by the loop into the original before its
+///   turn, after the copy was made;
+/// - `apply_effect_tick`: the game's view only carries it when listened (`mod_effects`,
+///   `goal_host`), and a turn ahead has neither.
 const SERIAL_HOOKS: &[(mod_api::HookId, &str)] = &[
-    // `MOB_TURN`.
-    (mod_api::HookId::LivingChangeTarget, "living_change_target"),
-    (mod_api::HookId::LivingDeathMessage, "living_death_message"),
-    (mod_api::HookId::LivingBreathe, "living_breathe"),
-    (mod_api::HookId::LivingDrown, "living_drown"),
-    (mod_api::HookId::LivingFall, "living_fall"),
-    (mod_api::HookId::FarmlandTrample, "farmland_trample"),
     (mod_api::HookId::BlockStepOn, "block_step_on"),
-    (mod_api::HookId::StepOn, "step_on"),
-    (mod_api::HookId::FallOn, "fall_on"),
-    (mod_api::HookId::BounceOn, "bounce_on"),
-    (mod_api::HookId::EntityInside, "entity_inside"),
-    (mod_api::HookId::Friction, "friction"),
-    (mod_api::HookId::BlockSpeedFactor, "block_speed_factor"),
-    (mod_api::HookId::BlockJumpFactor, "block_jump_factor"),
-    (mod_api::HookId::IsLadder, "is_ladder"),
-    (
-        mod_api::HookId::MakesOpenTrapdoorAboveClimbable,
-        "makes_open_trapdoor_above_climbable",
-    ),
-    (mod_api::HookId::LivingSpeed, "living_speed"),
-    (mod_api::HookId::LivingJumpPower, "living_jump_power"),
-    (mod_api::HookId::LivingFlyingSpeed, "living_flying_speed"),
-    (mod_api::HookId::FluidFlow, "fluid_flow"),
-    (mod_api::HookId::SoundType, "sound_type"),
-    (mod_api::HookId::EnderEntityTeleport, "ender_entity_teleport"),
-    (mod_api::HookId::BlockPathType, "block_path_type"),
-    (mod_api::HookId::AdjacentBlockPathType, "adjacent_block_path_type"),
-    (mod_api::HookId::LivingVisibility, "living_visibility"),
-    (mod_api::HookId::EndermanAnger, "enderman_anger"),
-    (mod_api::HookId::CanEntityDestroy, "can_entity_destroy"),
-    (mod_api::HookId::EntityMobGriefing, "entity_mob_griefing"),
-    // `MOB_TURN_QUEUED`.
-    (mod_api::HookId::LivingJump, "living_jump"),
-    (mod_api::HookId::LivingJumpVelocity, "living_jump_velocity"),
-    // Asked by the loop before the turn, into the mob the copy was made from.
     (mod_api::HookId::MobDespawn, "mob_despawn"),
     (mod_api::HookId::CanContinueSleeping, "can_continue_sleeping"),
-    // What the game's view carries only when listened (`world_view.rs`).
-    (mod_api::HookId::AnimalTame, "animal_tame"),
-    (mod_api::HookId::LivingDestroyBlock, "living_destroy_block"),
-    (mod_api::HookId::BabyEntitySpawn, "baby_entity_spawn"),
     (mod_api::HookId::ApplyEffectTick, "apply_effect_tick"),
 ];
 
-/// The block hooks a turn asks through a mod's scoped registration (`world_view.rs`).
-const SERIAL_SCOPED_HOOKS: &[(mod_api::HookId, &str)] = &[
-    (mod_api::HookId::CanEntityDestroy, "can_entity_destroy"),
-    (mod_api::HookId::BlockPathType, "block_path_type"),
-    (mod_api::HookId::AdjacentBlockPathType, "adjacent_block_path_type"),
-    (mod_api::HookId::IsLadder, "is_ladder"),
-];
-
 /// Why the installed mods keep the whole pass serial, if they do: a mod listens to one of
-/// [`SERIAL_HOOKS`], registers one of [`SERIAL_SCOPED_HOOKS`], gives entities parts (their goals
-/// run in the turn through `goal_host`), or a native mod's mixin runs in mob turns (the build's
-/// `HORIZON_MOB_TURN`). A mod that hooks none of them (chat, commands, blocks, items, damage,
-/// healing, deaths) leaves parallel ticking on.
+/// [`SERIAL_HOOKS`], gives entities parts (their goals run in the turn through `goal_host`), or a
+/// native mod's mixin runs in mob turns (the build's `HORIZON_MOB_TURN`). Any other mod leaves
+/// parallel ticking on, and the tripwire sends back the turns that reach its hooks.
 fn mods_keep_serial() -> Option<SerialReason> {
     if option_env!("HORIZON_MOB_TURN") == Some("hooked") {
         return Some(SerialReason::MobTurnMixin);
@@ -178,12 +133,6 @@ fn mods_keep_serial() -> Option<SerialReason> {
     if let Some(&(_, name)) = SERIAL_HOOKS
         .iter()
         .find(|&&(hook, _)| mod_api::__private::listened(hook))
-    {
-        return Some(SerialReason::Hook(name));
-    }
-    if let Some(&(_, name)) = SERIAL_SCOPED_HOOKS
-        .iter()
-        .find(|&&(hook, _)| mod_api::__private::has_scoped_hook(hook))
     {
         return Some(SerialReason::Hook(name));
     }
@@ -212,6 +161,9 @@ pub(in crate::game) enum SerialReason {
     TestSeeds,
     /// Too little work to share: this many turns could run ahead.
     TooFewTurns(usize),
+    /// Most turns of a recent pass reached a mod's hook: the level waits this many more ticks
+    /// before it tries again ([`Backoff`]).
+    BackingOff(u64),
 }
 
 impl SerialReason {
@@ -225,6 +177,9 @@ impl SerialReason {
             Self::CloudDoses => "a lingering potion cloud doses mobs".to_owned(),
             Self::TestSeeds => "test seeds repeat per thread".to_owned(),
             Self::TooFewTurns(n) => format!("too little work to share ({n} turns could run ahead)"),
+            Self::BackingOff(ticks) => format!(
+                "most turns reached a mod's hook, trying again in {ticks} ticks"
+            ),
         }
     }
 }
@@ -273,6 +228,133 @@ const TRIPWIRE_DAMAGE: horizon_client::health::DamageHooks = horizon_client::hea
         None
     }),
 };
+
+/// The `mob_hooks` a turn ahead asks in place of the game's, when the game's view has them (a mod
+/// listens to targeting, visibility, enderman anger or griefing, or registers block path types or
+/// destroy rules). Each answer asks whether its hook is listened, which on the armed helper trips
+/// the tripwire, and then gives the game's answer for no listener: vanilla's. Stateless.
+struct TripwireMobHooks;
+
+impl horizon_client::mobs::MobHooks for TripwireMobHooks {
+    fn positional_path_type_hooks(&self) -> bool {
+        mod_api::__private::has_scoped_hook(mod_api::HookId::BlockPathType)
+            || mod_api::__private::has_scoped_hook(mod_api::HookId::AdjacentBlockPathType)
+    }
+    fn block_path_type(
+        &self,
+        _state: horizon_world::registry::BlockStateId,
+        _pos: [i32; 3],
+    ) -> Option<mod_api::PathType> {
+        let _ = mod_api::__private::has_scoped_hook(mod_api::HookId::BlockPathType);
+        None
+    }
+    fn adjacent_block_path_type(
+        &self,
+        _state: horizon_world::registry::BlockStateId,
+        _pos: [i32; 3],
+        _path_type: mod_api::PathType,
+        default: Option<mod_api::PathType>,
+    ) -> Option<mod_api::PathType> {
+        let _ = mod_api::__private::has_scoped_hook(mod_api::HookId::AdjacentBlockPathType);
+        default
+    }
+    fn enderman_anger_suppressed(&self, _enderman: u32, _player: &PlayerView) -> bool {
+        let _ = mod_api::__private::listened(mod_api::HookId::EndermanAnger);
+        false
+    }
+    fn can_grief(&self, _mob: u32, rule: bool) -> bool {
+        let _ = mod_api::__private::listened(mod_api::HookId::EntityMobGriefing);
+        rule
+    }
+    fn grief_hooked(&self) -> bool {
+        mod_api::__private::listened(mod_api::HookId::EntityMobGriefing)
+    }
+    fn living_visibility(&self, _player: &PlayerView, _looking: u32, visibility: f64) -> f64 {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingVisibility);
+        visibility
+    }
+    fn living_visibility_mob(&self, _target: u32, _looking: u32, visibility: f64) -> f64 {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingVisibility);
+        visibility
+    }
+    fn living_change_target(
+        &self,
+        _mob: &mut Mob,
+        _world: &MobWorld<'_>,
+        _is_brain: bool,
+        target: Option<Who>,
+    ) -> horizon_client::mobs::TargetChange {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingChangeTarget);
+        horizon_client::mobs::TargetChange::Set(target)
+    }
+    fn can_entity_destroy(&self, _mob: u32, _pos: [i32; 3], vanilla: bool) -> bool {
+        let _ = mod_api::__private::has_scoped_hook(mod_api::HookId::CanEntityDestroy);
+        vanilla
+    }
+}
+
+static TRIPWIRE_MOB_HOOKS: TripwireMobHooks = TripwireMobHooks;
+
+/// A level whose turns ahead mostly trip waits before it tries again: a mod that hears what nearly
+/// every turn asks (a speed or friction hook) would otherwise have the helpers redo the work for
+/// nothing each tick. The wait starts at [`Backoff::FIRST`] ticks and doubles while the tries keep
+/// tripping, up to [`Backoff::LONGEST`]; a pass that mostly runs ahead resets it.
+///
+/// Only the server thread reads or writes it, before the helpers start and after they are joined.
+/// Its lock is held for one lookup and is never held with another lock (the stats' included); its
+/// map holds one entry per level name, so it never grows past the levels.
+#[derive(Clone, Copy)]
+struct Backoff {
+    /// The game time before which the level stays serial.
+    until: i64,
+    /// The next wait, in ticks.
+    wait: i64,
+}
+
+impl Backoff {
+    const FIRST: i64 = 20;
+    const LONGEST: i64 = 1200;
+}
+
+static BACKOFF: std::sync::Mutex<Option<FxHashMap<&'static str, Backoff>>> =
+    std::sync::Mutex::new(None);
+
+fn with_backoff<R>(f: impl FnOnce(&mut FxHashMap<&'static str, Backoff>) -> R) -> R {
+    let mut guard = BACKOFF
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(guard.get_or_insert_with(FxHashMap::default))
+}
+
+/// The ticks `level` still waits at game time `now`, if it backs off.
+fn backing_off(level: &'static str, now: i64) -> Option<u64> {
+    with_backoff(|map| {
+        let b = map.get(&level)?;
+        (now < b.until).then(|| (b.until - now) as u64)
+    })
+}
+
+/// A parallel pass of `level` at `now` ran `turns` ahead, `tripped` of them thrown away.
+fn note_tripped(level: &'static str, now: i64, turns: usize, tripped: usize) {
+    let mostly = turns > 0 && tripped * 2 > turns;
+    with_backoff(|map| {
+        if mostly {
+            let b = map.entry(level).or_insert(Backoff {
+                until: now,
+                wait: Backoff::FIRST,
+            });
+            b.until = now.saturating_add(b.wait);
+            b.wait = (b.wait * 2).min(Backoff::LONGEST);
+        } else {
+            map.remove(&level);
+        }
+    });
+}
+
+/// Async off, or its settings reloaded: every level tries again at once.
+pub(in crate::game) fn clear_backoff() {
+    with_backoff(|map| map.clear());
+}
 
 /// What the pass lends the turns ahead: the loop's tick-start view and its choices.
 pub(in crate::game) struct Pass<'p, 'w> {
@@ -327,6 +409,9 @@ struct Shared<'p, 'w> {
     registry: &'w horizon_world::registry::BlockRegistry,
     items: Option<&'w horizon_client::items::Items>,
     attributes: &'w std::sync::Arc<horizon_world::attributes::entity::Catalog>,
+    /// The game's view asks mod hooks (`MobWorld::mob_hooks`): a turn ahead asks
+    /// [`TripwireMobHooks`] in their place.
+    mob_hooks: bool,
 }
 
 impl<'p, 'w> Shared<'p, 'w> {
@@ -350,6 +435,7 @@ impl<'p, 'w> Shared<'p, 'w> {
             registry: base.registry,
             items: base.items,
             attributes: base.attributes,
+            mob_hooks: base.mob_hooks.is_some(),
         }
     }
 }
@@ -768,7 +854,7 @@ impl Game<'_> {
         } else if horizon_client::random_source::repeating_per_thread() {
             Some(SerialReason::TestSeeds)
         } else {
-            None
+            backing_off(pass.level_id, pass.base.game_time).map(SerialReason::BackingOff)
         };
         if let Some(reason) = serial {
             ahead.counts.serial = Some(reason);
@@ -791,6 +877,11 @@ impl Game<'_> {
         let shared = Shared::of(&pass);
         let (done, nanos) = run_jobs(&shared, &rebuild, &jobs, threads, host_uuid, &players);
         fold_cost(turns, nanos);
+        let tripped = done
+            .values()
+            .filter(|(work, d)| *work == Work::Turn && d.tripped)
+            .count();
+        note_tripped(pass.level_id, pass.base.game_time, turns, tripped);
         ahead.threads = threads;
         for (id, (work, d)) in done {
             // A turn that tripped asked a mod's hook: thrown away whole, so the mob takes its
@@ -1102,6 +1193,9 @@ fn turn_ahead<'w>(
         };
         w.player_identity = job.identity;
         w.who_lookup = Some(lookup);
+        if pass.mob_hooks {
+            w.mob_hooks = Some(&TRIPWIRE_MOB_HOOKS);
+        }
         let tick_selection = match (selection, job.identity) {
             (Some(selection), Some((_, entity_id))) if selection.reset(entity_id, job.pinned) => {
                 Some(selection)
@@ -1210,5 +1304,57 @@ mod tests {
         assert!((nanos_per_turn() - 50_000.0).abs() < 1e-6);
         fold_cost(0, 0);
         assert!((nanos_per_turn() - 50_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_level_backs_off_after_a_pass_that_mostly_tripped() {
+        // Its own level name: the map is process-wide.
+        let level = "test:backoff";
+        assert_eq!(backing_off(level, 100), None);
+        // Half tripped is not most: no wait.
+        note_tripped(level, 100, 10, 5);
+        assert_eq!(backing_off(level, 100), None);
+        note_tripped(level, 100, 10, 6);
+        assert_eq!(backing_off(level, 100), Some(Backoff::FIRST as u64));
+        assert_eq!(backing_off(level, 119), Some(1));
+        assert_eq!(backing_off(level, 120), None);
+        // Tripping again doubles the wait, up to the longest.
+        note_tripped(level, 120, 10, 10);
+        assert_eq!(backing_off(level, 120), Some(2 * Backoff::FIRST as u64));
+        for _ in 0..10 {
+            note_tripped(level, 1000, 4, 4);
+        }
+        assert_eq!(backing_off(level, 1000), Some(Backoff::LONGEST as u64));
+        // A pass that mostly ran ahead resets it.
+        note_tripped(level, 1000, 4, 1);
+        assert_eq!(backing_off(level, 1000), None);
+        note_tripped(level, 2000, 4, 3);
+        assert_eq!(backing_off(level, 2000), Some(Backoff::FIRST as u64));
+        // No turns at all is no evidence.
+        note_tripped("test:backoff-empty", 0, 0, 0);
+        assert_eq!(backing_off("test:backoff-empty", 0), None);
+    }
+
+    #[test]
+    fn the_tripwire_mob_hooks_answer_as_vanilla_and_trip_nothing_without_a_mod() {
+        use horizon_client::mobs::MobHooks;
+        // Mods install process-wide: another test's mods would make these hooks listened.
+        if !mod_api::__private::mods().is_empty() {
+            return;
+        }
+        let _armed = Armed::arm();
+        let hooks = &TRIPWIRE_MOB_HOOKS;
+        assert!(hooks.can_grief(1, true));
+        assert!(!hooks.can_grief(1, false));
+        assert!(!hooks.grief_hooked());
+        assert!(hooks.can_entity_destroy(1, [0, 0, 0], true));
+        assert!(!hooks.can_entity_destroy(1, [0, 0, 0], false));
+        assert_eq!(hooks.living_visibility_mob(2, 1, 0.5), 0.5);
+        assert!(!hooks.positional_path_type_hooks());
+        assert_eq!(
+            hooks.block_path_type(horizon_world::registry::BlockStateId(0), [0, 0, 0]),
+            None
+        );
+        assert!(!_armed.tripped());
     }
 }
