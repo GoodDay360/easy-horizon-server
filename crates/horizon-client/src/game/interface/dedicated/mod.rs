@@ -215,7 +215,11 @@ impl Watchdog {
             let behind = now.saturating_sub(next);
             if behind > max {
                 // ServerWatchdog: the server thread's stack first, while it is still stuck.
-                let stack = self.server.stack(Duration::from_secs(5));
+                // easy-horizon: and the Async helpers' stacks, when a parallel phase hangs.
+                let stack = super::async_tick::with_helper_stacks(
+                    self.server.stack(Duration::from_secs(5)),
+                    Duration::from_secs(2),
+                );
                 let took = format!("{:.2}", behind as f32 / 1e9);
                 let should = format!(
                     "{:.2}",
@@ -2852,6 +2856,7 @@ impl Game<'_> {
         // Load `[entities]` before mod startup hooks and level opens so mods reading or
         // partially overriding spawn limits see `server.toml`'s configured defaults.
         load_entities();
+        super::async_tick::load_from_server_toml();
         // Apply the ticket policy before the first level restores saved portal tickets.
         self.exploits = load_exploits();
         drop(init_step);

@@ -71,6 +71,19 @@ the address only with people you trust.
 Everything the server keeps goes into `.local/easy-server` in the clone: the programs, the world, the settings and
 the game files. Set `HORIZON_SERVER_HOME` to use another folder.
 
+## Parallel mob ticking (Async)
+
+The [Async](https://github.com/AxalotLDev/Async) mod's parallel entity ticking is built into the server, with its
+`/async` commands. It is off by default. To turn it on, add this to `server.toml`, or run `/async config toggle`:
+
+```toml
+[async]
+enable = true
+```
+
+It is not vanilla's serial tick: a mob in parallel sees the others as the tick found them. No mob or item is ever
+lost or doubled. [docs/easy-async.md](docs/easy-async.md) has every option, what stays serial, and the commands.
+
 ## Releases
 
 One workflow, [`easy-server.yml`](.github/workflows/easy-server.yml), builds everything:
@@ -90,6 +103,7 @@ files are never published. The server's own copy of Mojang's files comes from Mo
 
 - [docs/easy-server.md](docs/easy-server.md): the setup in detail, the wasm std member, and how to add a platform
   (x86-64 Linux and Windows are one entry each, ready to turn on).
+- [docs/easy-async.md](docs/easy-async.md): the built-in Async mod's `[async]` section and `/async` commands.
 - [docs/hosting.md](docs/hosting.md): upstream Horizon's guide to `horizon-server` itself: `server.toml`, the
   console, backups, the web panel.
 

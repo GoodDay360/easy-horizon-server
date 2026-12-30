@@ -1,0 +1,12 @@
+diff --git a/crates/horizon-server-files/src/lib.rs b/crates/horizon-server-files/src/lib.rs
+index 0511c3b87e..b37ab92e26 100644
+--- a/crates/horizon-server-files/src/lib.rs
++++ b/crates/horizon-server-files/src/lib.rs
+@@ -4,6 +4,7 @@
+ //! looking players up by name. The game's dedicated server
+ //! (`horizon-client --dedicated`) reads them, and `horizon-server` manages
+ //! them; this crate needs neither a window nor the game.
++pub mod async_tick;
+ pub mod biome_regions;
+ pub mod chat_guard;
+ pub mod durable;

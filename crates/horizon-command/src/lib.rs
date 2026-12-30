@@ -18,6 +18,7 @@ pub mod selector;
 pub mod snbt;
 pub mod tree_data;
 pub mod tree_execute;
+mod async_tree;
 pub mod tree_extra;
 pub mod tree_misc;
 pub mod tree_scoreboard;

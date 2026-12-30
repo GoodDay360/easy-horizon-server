@@ -1,0 +1,83 @@
+# Async, built in
+
+This server has the [Async](https://github.com/AxalotLDev/Async) mod's parallel ticking built in. It is
+not a mod: there is nothing to install, and it works on the armv7 build. It is off until you turn it on.
+
+## Turning it on
+
+Add this to `server.toml` and restart, or run `/async config toggle` in the console:
+
+```toml
+[async]
+enable = true
+```
+
+Every other key starts at the Async mod's default:
+
+| Key | Default | What it does |
+|---|---|---|
+| `enable` | `false` | The whole feature |
+| `max_threads` | `-1` | Threads for parallel ticking, the server thread included. `-1` takes the machine's logical threads divided by 1.3 (1.6 on Windows) |
+| `synchronized_entities` | `["minecraft:tnt", "minecraft:item", "minecraft:experience_orb"]` | Entity types (`namespace:path`) or whole namespaces (`namespace:*`) that keep the serial tick |
+| `compatible_entities` | `[]` | Mod entity types or namespaces allowed to tick in parallel. Async keeps every mod entity serial unless the mod marks it compatible; this list is that mark for an operator |
+| `async_spawn` | `false` | The despawn checks of mobs past the simulation distance on helper threads |
+| `async_random_ticks` | `false` | Experimental in Async. Accepted here, not used yet |
+
+`horizon-server` checks the section when it starts and refuses a bad value, as for any other section.
+
+## What runs in parallel
+
+At the start of each level's mob pass, the turns of the mobs that may run in parallel are worked out on
+helper threads, each on a copy of its mob. The server thread then goes through the mobs in their usual
+order and puts each finished copy in its place. A pass with too little work for the threads (under about
+half a millisecond, measured as it runs) stays serial.
+
+These always keep the serial tick:
+
+- every mob while any native mod is loaded (mod hooks only run on the server thread)
+- riders, vehicles and mounts a player controls
+- foxes, shulkers and mannequins
+- the types on `synchronized_entities`, and mod types not on `compatible_entities`
+- a pass in which a lingering potion cloud doses mobs between their turns
+
+Items, experience orbs, TNT, projectiles, minecarts, boats and falling blocks tick as before.
+
+## How it differs from vanilla
+
+As with the mod, a server with `[async]` on is not vanilla's serial tick:
+
+- A mob in parallel sees the other mobs as the tick found them, not as the mobs before it left them.
+- Pushes it gets from mobs earlier in the tick land after its turn instead of before.
+- Its level-random rolls come from a stream of its own: the same odds, other values.
+
+What stays exact: no mob is ever lost or doubled, and nothing it drops or spawns is applied twice. If an
+earlier mob in the tick writes into a mob directly (breeding, riding, a fish joining a school, a
+pufferfish's sting), that mob's parallel turn is thrown away and it takes its serial turn instead. Saves,
+the shutdown save and player data are written between ticks, when no helper thread runs.
+
+## Commands
+
+The same literals as the mod. `config` needs permission level 3, `stats` level 2.
+
+| Command | What it does |
+|---|---|
+| `/async config toggle` | Turns Async on or off, at once |
+| `/async config reload` | Reads `server.toml`'s `[async]` again |
+| `/async config setAsyncEntitySpawn [true\|false]` | Shows or sets `async_spawn` |
+| `/async config setAsyncRandomTicks [true\|false]` | Shows or sets `async_random_ticks` |
+| `/async config synchronizedEntities` | Lists `synchronized_entities` |
+| `/async config synchronizedEntities add <entity>` | Adds `minecraft:zombie` or `mymod:*` |
+| `/async config synchronizedEntities remove <entity>` | Removes one |
+| `/async stats` | Whether Async is on, its options, the mob count and the threads |
+| `/async stats entity [<top>]` | Mobs per level and how many ticked in parallel; with `<top>`, the commonest types |
+| `/async stats entity <top> <ticks>` | Records each type's turn time for `<ticks>` ticks |
+
+A command that changes a setting also writes it into `server.toml`'s `[async]` section and leaves the
+rest of the file as it was. The mod answers a recording to the player who started it. Here the report goes
+to the server log when the ticks are over, and the next `/async stats` shows it.
+
+## When the server hangs
+
+The watchdog's crash report also has the stack of every Async helper thread that was running, after the
+server thread's. On armv7 no thread's stack can be read, the server thread's included, so the report
+names the helpers without their stacks.

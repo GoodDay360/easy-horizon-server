@@ -149,6 +149,10 @@ fn affect_mob(
 }
 
 impl CloudDoses {
+    /// Whether a cloud doses mobs during this pass (easy-horizon: no turns ahead then).
+    pub(in crate::game) fn has_due(&self) -> bool {
+        !self.due.is_empty()
+    }
     /// Whether a dose is due before a mob's turn this tick, not only after
     /// them all: a cloud due joined before one of `mobs`.
     #[cfg(feature = "upstream-parallel-mobs")]

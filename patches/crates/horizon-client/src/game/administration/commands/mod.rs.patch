@@ -1,0 +1,12 @@
+diff --git a/crates/horizon-client/src/game/administration/commands/mod.rs b/crates/horizon-client/src/game/administration/commands/mod.rs
+index b6e00582d9..830223bed9 100644
+--- a/crates/horizon-client/src/game/administration/commands/mod.rs
++++ b/crates/horizon-client/src/game/administration/commands/mod.rs
+@@ -1218,6 +1218,7 @@ impl Game<'_> {
+             "gamerule" => self.cmd_gamerule(ctx),
+             "difficulty" => self.cmd_difficulty(ctx),
+             "tps" => self.cmd_tps(),
++            id if id.starts_with("async.") => super::async_tick::run_command(self, id, ctx),
+             "mspt" => self.cmd_mspt(),
+             "seed" => {
+                 let seed = self.level.seed.to_string();

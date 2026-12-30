@@ -325,6 +325,8 @@ pub fn register_dedicated(d: &mut Dispatcher, root: usize) {
 /// `/tps` (TPS, tick times and each region's last tick) and `/mspt`. Vanilla has neither, so they are no part
 /// of [`register_dedicated`].
 pub fn register_horizon_dedicated(d: &mut Dispatcher, root: usize) {
+    // easy-horizon: the built-in Async mod's `/async`.
+    crate::async_tree::register(d, root);
     for name in ["tps", "mspt"] {
         let n = d.literal(root, name);
         d.requires(n, GAMEMASTERS);

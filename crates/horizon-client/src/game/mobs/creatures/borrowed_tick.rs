@@ -219,6 +219,8 @@ impl Game<'_> {
         // The template mobs that hear `general_entity_tick` (#20596): no part
         // subscribed resolves nothing, and a vanilla type never hears it.
         let mut template_ticks = super::template_tick::TemplateTicks::resolve();
+        // easy-horizon: the Async mod's turns ahead (game/mobs/async_tick/mobs.rs).
+        let mut ahead = crate::game::async_tick::mobs::Ahead::default();
         loop {
             let mut pause: Option<TickPause> = None;
             let mut retry_rider = None;
@@ -331,6 +333,32 @@ impl Game<'_> {
                 let mut cached_moon: Vec<(u16, Option<f32>)> = Vec::new();
                 // The clock every difficulty of this borrow of the level reads.
                 let overworld_clock = self.named_clock_time("minecraft:overworld");
+                if cursor == 0 && !resuming && positions.is_none() {
+                    ahead = self.async_mobs_ahead(crate::game::async_tick::mobs::Pass {
+                        mobs: &mobs,
+                        snapshot: &snapshot,
+                        grid: &grid,
+                        index: &index,
+                        villagers: &villager_slots,
+                        village: &village,
+                        species_slots: &species_slots,
+                        solid: &solid_slots,
+                        base: &base,
+                        path_changes: &path_changes,
+                        guests: &guests,
+                        bindings: &bindings,
+                        player_credit: &player_credit,
+                        blocked: &blocked,
+                        lazy_passengers,
+                        ticking: &ticking,
+                        listed: &listed,
+                        nearest: &nearest,
+                        level_id,
+                        overworld_clock,
+                        hooks_quiet: !round.listening() && !round.sections(),
+                        doses_due: doses.has_due(),
+                    });
+                }
                 while cursor < original_len {
                     let slot = cursor;
                     horizon_client::mobs::load_ahead(&mobs, &snapshot, slot);
@@ -636,12 +664,15 @@ impl Game<'_> {
                         cached_difficulty = None;
                         let peaceful = self.world.health_rules.difficulty
                             == horizon_world::food::Difficulty::Peaceful;
-                        if horizon_client::mobs::ai::despawn_check(
-                            m,
-                            &base,
-                            nearest_player,
-                            peaceful,
-                        ) {
+                        // easy-horizon: or Async's check worked out ahead (async_spawn).
+                        if ahead.despawn_or(m, |m| {
+                            horizon_client::mobs::ai::despawn_check(
+                                m,
+                                &base,
+                                nearest_player,
+                                peaceful,
+                            )
+                        }) {
                             keep[slot] = true;
                         } else {
                             keep[slot] = false;
@@ -693,7 +724,10 @@ impl Game<'_> {
                             difficulty
                         }
                     };
-                    horizon_client::mobs::apply_mob_pushes(m, &mut pushes);
+                    // A turn ahead gets its pushes at the pass's end, on the installed copy.
+                    if !ahead.holds(m.id) {
+                        horizon_client::mobs::apply_mob_pushes(m, &mut pushes);
+                    }
                     if !resuming && let Some((id, _)) = mobs[i].last_hurt_mob {
                         // LivingEntity.baseTick: lastHurtMob is a live object,
                         // not the selected opponent or the last damage source.
@@ -816,6 +850,8 @@ impl Game<'_> {
                     } else {
                         super::super::tick_profile::start_mob(&mobs[i].kind, pos)
                     };
+                    let ahead_turn = ahead.take(mobs[i].id, seen_guest, resuming, retried);
+                    let ahead_kind = mobs[i].kind.clone();
                     let run_tick = || {
                         if resuming {
                             resuming = false;
@@ -851,8 +887,12 @@ impl Game<'_> {
                             )
                         }
                     };
-                    let progress =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run_tick)) {
+                    let progress = match match ahead_turn {
+                        Some(done) => ahead.install(done, &mut mobs[i], &mut events, &mut bindings),
+                        None => ahead.serial(&ahead_kind.id, || {
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(run_tick))
+                        }),
+                    } {
                             Ok(progress) => progress,
                             Err(payload) => {
                                 mobs[i].despawn = mod_api::Despawn::default();
@@ -1053,6 +1093,8 @@ impl Game<'_> {
                     snapshot[slot].alive &= kept;
                     snapshot[slot].removed |= !kept;
                     grid.update(slot, snapshot[slot].bounds);
+                    // The mobs these events write lose their turns ahead.
+                    ahead.touched(&events[from..]);
                     horizon_client::mobs::apply_brain_events(
                         &mut mobs,
                         &mut level,
@@ -1084,6 +1126,8 @@ impl Game<'_> {
             // No MobWorld, DamageLevel or navigation loan crosses this boundary.
             // The callback sees the real owning rows and level RNG/attachments,
             // and its writes are the state the continuation will resume from.
+            // easy-horizon: so no Async turn worked out before it may be installed after.
+            ahead.forget();
             lent.give_back(&mut self.world);
             // Earlier mobs' pushes become visible before a real pause callback
             // can read or replace another actor's velocity. A section-only

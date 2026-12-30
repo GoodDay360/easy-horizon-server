@@ -5,6 +5,7 @@
 //! server does; what the game changes there itself (`/whitelist on`) is copied back afterwards.
 
 use horizon_platform::java_properties::{Properties, date_string, now_millis};
+use horizon_platform::server_files::async_tick::AsyncTick;
 use horizon_platform::server_files::biome_regions::BiomeRegions;
 #[cfg(test)]
 use horizon_platform::server_files::biome_regions::MissingRegions;
@@ -170,6 +171,16 @@ enabled = true               # false pauses it and keeps the webhook
 # [regions]
 # enabled = true
 #
+# The Async mod, built in (easy-horizon): mobs tick on several threads (docs/easy-async.md). Not vanilla's
+# serial tick, so off. To turn it on (the other keys show Async's defaults):
+# [async]
+# enable = true
+# max_threads = -1                  # helper threads; -1 picks them from the machine
+# synchronized_entities = ["minecraft:tnt", "minecraft:item", "minecraft:experience_orb"]
+# compatible_entities = []          # mod entity types (or "mod:*") allowed to tick in parallel
+# async_spawn = false               # natural spawning and far despawn checks on helper threads
+# async_random_ticks = false        # experimental: random ticks on helper threads
+#
 # A mod may fetch a URL (`http_get`) only when its own manifest asks for it AND its table here lists the host.
 # Nothing is allowed by default. One table per mod id; a host is `name` (port 80 or 443) or `name:port`:
 # [mod_http.some_mod]
@@ -308,6 +319,10 @@ pub struct Config {
     /// `[regions]` (docs/hosting.md): region ticking, passed to the game; written only when it isn't the default.
     #[serde(default, skip_serializing_if = "Regions::is_default")]
     pub regions: Regions,
+    /// `[async]` (easy-horizon, docs/easy-async.md): the built-in Async mod; the game reads it itself.
+    /// Written only when it isn't the default.
+    #[serde(default, rename = "async", skip_serializing_if = "AsyncTick::is_default")]
+    pub async_tick: AsyncTick,
     /// `[mod_http.<mod id>]` (docs/modding/src/how-to/world/http-requests.md): the hosts a mod may reach with
     /// `http_get`; the game enforces it. Written only when a mod has a table.
     #[serde(default, skip_serializing_if = "ModHttp::is_default")]
@@ -1107,6 +1122,7 @@ impl Config {
         self.antidupe.check()?;
         self.prune_chunks.check()?;
         self.entities.check()?;
+        self.async_tick.check()?;
         self.mod_http.check()?;
         self.virtual_operator.check()?;
         if !(1..=3600).contains(&self.proxy.hold_seconds) {
@@ -1419,6 +1435,7 @@ pub fn render(config: &Config) -> String {
         "entities",
         "exploits",
         "regions",
+        "async",
         "mod_http",
         "proxy",
     ] {
