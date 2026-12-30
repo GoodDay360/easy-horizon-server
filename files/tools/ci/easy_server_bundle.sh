@@ -63,7 +63,8 @@ export RUSTUP_TOOLCHAIN=$toolchain
 # Replaces .cargo/config.toml's -Zthreads=8 (its threads cost memory) as upstream's release builds do.
 export RUSTFLAGS=${RUSTFLAGS:-}
 
-tools=(-p horizon-server --bin horizon-server -p horizon-prepare --bin horizon-prepare -p easy-horizon-files)
+# Every --bin is named: one --bin limits the build to the binaries named, in all the packages listed.
+tools=(-p horizon-server --bin horizon-server -p horizon-prepare --bin horizon-prepare -p easy-horizon-files --bin easy-horizon-files)
 engine=(-p horizon-game --no-default-features --bin horizon-client)
 if [ "$check" = 1 ]; then
     cargo check --locked --target "$target" "${tools[@]}"

@@ -14,7 +14,7 @@ version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' research-lock.json | head
 rustup toolchain install "$toolchain" --profile minimal
 export RUSTUP_TOOLCHAIN=$toolchain RUSTFLAGS=${RUSTFLAGS:-}
 
-cargo build --release --locked -p horizon-prepare --bin horizon-prepare -p easy-horizon-files
+cargo build --release --locked -p horizon-prepare --bin horizon-prepare -p easy-horizon-files --bin easy-horizon-files
 bin=target/release
 
 # Mojang's pinned files, outside the checkout, removed when this ends; nothing of them is published.
