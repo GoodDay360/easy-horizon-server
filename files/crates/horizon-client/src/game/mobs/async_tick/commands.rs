@@ -143,9 +143,24 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
                 "  Mobs: {mobs} ({parallel} ticked in parallel last tick)"
             )));
             game.system_message(Text::literal(format!(
-                "  Threads: {} configured, {threads} in the last parallel pass",
+                "  Threads: {} configured, {threads} in the last pass",
                 super::threads()
             )));
+            // Each level's last pass: why it stayed serial, or how many turns ahead a mod's hook
+            // sent back to the serial loop.
+            for (level, counts) in &levels {
+                if let Some(reason) = counts.serial {
+                    game.system_message(Text::literal(format!(
+                        "  {level}: serial, {}",
+                        reason.describe()
+                    )));
+                } else if counts.tripped > 0 {
+                    game.system_message(Text::literal(format!(
+                        "  {level}: {} turns redone serially (they reached a mod's hook)",
+                        counts.tripped
+                    )));
+                }
+            }
             report_tail(game, report, recording);
             Ok(mobs as i32)
         }
@@ -170,8 +185,8 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
             for (level, counts) in &levels {
                 total += counts.mobs;
                 game.system_message(Text::literal(format!(
-                    "  {level}: {} mobs, {} in parallel",
-                    counts.mobs, counts.parallel
+                    "  {level}: {} mobs, {} in parallel, {} redone serially",
+                    counts.mobs, counts.parallel, counts.tripped
                 )));
             }
             if levels.is_empty() {

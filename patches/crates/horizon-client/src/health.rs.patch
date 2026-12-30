@@ -1,0 +1,17 @@
+diff --git a/crates/horizon-client/src/health.rs b/crates/horizon-client/src/health.rs
+index b998fffe9a..e73faf034c 100644
+--- a/crates/horizon-client/src/health.rs
++++ b/crates/horizon-client/src/health.rs
+@@ -372,6 +372,12 @@ impl<'a> DamageLevel<'a> {
+         self.attributes = Some(attributes);
+         self
+     }
++    /// easy-horizon (Async): the same level lending `hooks` to its hits, for a hookless level whose
++    /// turn ahead must notice a hook it can't call (`game/mobs/async_tick/mobs.rs`).
++    pub fn with_hooks(mut self, hooks: &'a DamageHooks) -> Self {
++        self.hooks = hooks;
++        self
++    }
+     /// Attach the world epoch so `LivingView::entity` carries the live world epoch.
+     pub fn with_epoch(mut self, epoch: Option<mod_api::WorldEpoch>) -> Self {
+         self.epoch = epoch;

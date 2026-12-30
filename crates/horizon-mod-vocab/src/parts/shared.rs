@@ -238,8 +238,10 @@ pub(crate) fn installed() -> Option<&'static Installed> {
 
 /// Whether any installed part subscribes to a scoped hook, or a mixin patched its native function.
 pub fn has_part_hook(hook: HookId) -> bool {
-    crate::runtime::patched(hook)
-        || installed().is_some_and(|installed| installed.hook_bits[hook as usize])
+    (crate::runtime::patched(hook)
+        || installed().is_some_and(|installed| installed.hook_bits[hook as usize]))
+        // easy-horizon: an armed thread (Async's turn ahead) asks no part.
+        && !crate::runtime::tripwire_stops()
 }
 
 /// Preserve the no-mod fast path for level hooks.

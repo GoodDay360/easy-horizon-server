@@ -30,9 +30,17 @@
 //! of ([`Pass::type_hooked`]), mobs carrying a content mod's effect, the synchronized types and
 //! mod types not on the compatible list, riders and vehicles, a player's mount, foxes (their meal
 //! needs the game), shulkers and mannequins. The whole pass is serial while a mod listens to a
-//! hook every turn can call ([`EVERY_TURN_HOOKS`]: mod hooks run only on the server thread, and a
-//! turn ahead must never skip one), watches entity sections, during a lingering cloud's doses,
-//! and under test seeds. Mods that hook none of these leave the parallel ticking on.
+//! hook a turn ahead can't notice ([`SERIAL_HOOKS`], mostly asked on every move), gives entities
+//! parts, watches entity sections, during a lingering cloud's doses, and under test seeds.
+//!
+//! The tripwire: mod code only runs on the server thread, and a turn ahead must never skip a
+//! mod's hook. Each turn ahead runs with its thread's tripwire armed
+//! (`mod_api::__private::set_tripwire`): there every listened hook answers "not listened", no
+//! dispatch reaches a mod, and the hits lend [`TRIPWIRE_DAMAGE`], whose entries ask the same. A
+//! turn that asked a listened hook (the mob was hurt or healed, died, or anything else a mod
+//! hears) is thrown away whole, and the mob takes its serial turn, where the mod is called as
+//! usual. So a mod that hears damage, healing or deaths only sends the mobs it would hear back to
+//! the serial loop, not the whole pass.
 use super::super::Game;
 use super::stats::{self, LevelCounts};
 use horizon_client::fast_hash::{FxHashMap, FxHashSet};
@@ -93,90 +101,178 @@ fn immediate_targets(event: &MobEvent, out: &mut Vec<u32>) {
     }
 }
 
-/// The mod hooks any mob's turn can call, whatever its type: upstream's own list of the hooks a
-/// turn calls (`horizon-mod-api-gen`'s `MOB_TURN` and `MOB_TURN_QUEUED`), with the ones the loop
-/// asks around a turn (despawn, sleeping, the damage table's) and the ones the game's view of a
-/// mob only carries when they are listened (`world_view.rs`: taming, breaking blocks, babies,
-/// effect ticks). A turn ahead runs without the game's hooks, so while a mod listens to any of
-/// these, the whole pass ticks serially: a parallel turn never skips a mod's code.
-const EVERY_TURN_HOOKS: &[mod_api::HookId] = &[
+/// The mod hooks a turn ahead can't notice, each with its name for `/async stats`: while a mod
+/// listens to any of them, the whole pass ticks serially. Upstream's own list of the hooks a turn
+/// calls (`horizon-mod-api-gen`'s `MOB_TURN` and `MOB_TURN_QUEUED`), with the ones the loop asks
+/// around a turn (despawn, sleeping) and the ones the game's view of a mob only carries when they
+/// are listened (`world_view.rs`: taming, breaking blocks, babies, effect ticks), less the hooks
+/// the tripwire catches ([`TRIPWIRE_DAMAGE`], and `listened` on an armed thread): a turn ahead
+/// that reaches one of those is thrown away instead. Most of these are asked on every move (speed,
+/// friction, ladders, path types), so a turn ahead would trip on nearly every mob anyway.
+const SERIAL_HOOKS: &[(mod_api::HookId, &str)] = &[
     // `MOB_TURN`.
-    mod_api::HookId::LivingChangeTarget,
-    mod_api::HookId::LivingHeal,
-    mod_api::HookId::LivingDeathMessage,
-    mod_api::HookId::LivingBreathe,
-    mod_api::HookId::LivingDrown,
-    mod_api::HookId::LivingFall,
-    mod_api::HookId::LivingIncomingDamage,
-    mod_api::HookId::LivingDamagePre,
-    mod_api::HookId::LivingKnockback,
-    mod_api::HookId::FarmlandTrample,
-    mod_api::HookId::BlockStepOn,
-    mod_api::HookId::StepOn,
-    mod_api::HookId::FallOn,
-    mod_api::HookId::BounceOn,
-    mod_api::HookId::EntityInside,
-    mod_api::HookId::Friction,
-    mod_api::HookId::BlockSpeedFactor,
-    mod_api::HookId::BlockJumpFactor,
-    mod_api::HookId::IsLadder,
-    mod_api::HookId::MakesOpenTrapdoorAboveClimbable,
-    mod_api::HookId::LivingSpeed,
-    mod_api::HookId::LivingJumpPower,
-    mod_api::HookId::LivingFlyingSpeed,
-    mod_api::HookId::FluidFlow,
-    mod_api::HookId::SoundType,
-    mod_api::HookId::EnderEntityTeleport,
-    mod_api::HookId::BlockPathType,
-    mod_api::HookId::AdjacentBlockPathType,
-    mod_api::HookId::LivingVisibility,
-    mod_api::HookId::EndermanAnger,
-    mod_api::HookId::CanEntityDestroy,
-    mod_api::HookId::EntityMobGriefing,
+    (mod_api::HookId::LivingChangeTarget, "living_change_target"),
+    (mod_api::HookId::LivingDeathMessage, "living_death_message"),
+    (mod_api::HookId::LivingBreathe, "living_breathe"),
+    (mod_api::HookId::LivingDrown, "living_drown"),
+    (mod_api::HookId::LivingFall, "living_fall"),
+    (mod_api::HookId::FarmlandTrample, "farmland_trample"),
+    (mod_api::HookId::BlockStepOn, "block_step_on"),
+    (mod_api::HookId::StepOn, "step_on"),
+    (mod_api::HookId::FallOn, "fall_on"),
+    (mod_api::HookId::BounceOn, "bounce_on"),
+    (mod_api::HookId::EntityInside, "entity_inside"),
+    (mod_api::HookId::Friction, "friction"),
+    (mod_api::HookId::BlockSpeedFactor, "block_speed_factor"),
+    (mod_api::HookId::BlockJumpFactor, "block_jump_factor"),
+    (mod_api::HookId::IsLadder, "is_ladder"),
+    (
+        mod_api::HookId::MakesOpenTrapdoorAboveClimbable,
+        "makes_open_trapdoor_above_climbable",
+    ),
+    (mod_api::HookId::LivingSpeed, "living_speed"),
+    (mod_api::HookId::LivingJumpPower, "living_jump_power"),
+    (mod_api::HookId::LivingFlyingSpeed, "living_flying_speed"),
+    (mod_api::HookId::FluidFlow, "fluid_flow"),
+    (mod_api::HookId::SoundType, "sound_type"),
+    (mod_api::HookId::EnderEntityTeleport, "ender_entity_teleport"),
+    (mod_api::HookId::BlockPathType, "block_path_type"),
+    (mod_api::HookId::AdjacentBlockPathType, "adjacent_block_path_type"),
+    (mod_api::HookId::LivingVisibility, "living_visibility"),
+    (mod_api::HookId::EndermanAnger, "enderman_anger"),
+    (mod_api::HookId::CanEntityDestroy, "can_entity_destroy"),
+    (mod_api::HookId::EntityMobGriefing, "entity_mob_griefing"),
     // `MOB_TURN_QUEUED`.
-    mod_api::HookId::LivingJump,
-    mod_api::HookId::LivingJumpVelocity,
-    mod_api::HookId::LivingDamagePost,
-    // Around the turn, in the loop and the damage table (`native_hooks::shared::DAMAGE_HOOKS`).
-    mod_api::HookId::MobDespawn,
-    mod_api::HookId::CanContinueSleeping,
-    mod_api::HookId::EntityInvulnerabilityCheck,
-    mod_api::HookId::LivingUseTotem,
-    mod_api::HookId::LivingDeathProtection,
-    mod_api::HookId::LivingShieldBlock,
-    mod_api::HookId::LivingDeath,
-    mod_api::HookId::MobDied,
-    mod_api::HookId::LootDrops,
+    (mod_api::HookId::LivingJump, "living_jump"),
+    (mod_api::HookId::LivingJumpVelocity, "living_jump_velocity"),
+    // Asked by the loop before the turn, into the mob the copy was made from.
+    (mod_api::HookId::MobDespawn, "mob_despawn"),
+    (mod_api::HookId::CanContinueSleeping, "can_continue_sleeping"),
     // What the game's view carries only when listened (`world_view.rs`).
-    mod_api::HookId::AnimalTame,
-    mod_api::HookId::LivingDestroyBlock,
-    mod_api::HookId::BabyEntitySpawn,
-    mod_api::HookId::ApplyEffectTick,
+    (mod_api::HookId::AnimalTame, "animal_tame"),
+    (mod_api::HookId::LivingDestroyBlock, "living_destroy_block"),
+    (mod_api::HookId::BabyEntitySpawn, "baby_entity_spawn"),
+    (mod_api::HookId::ApplyEffectTick, "apply_effect_tick"),
 ];
 
 /// The block hooks a turn asks through a mod's scoped registration (`world_view.rs`).
-const EVERY_TURN_SCOPED_HOOKS: &[mod_api::HookId] = &[
-    mod_api::HookId::CanEntityDestroy,
-    mod_api::HookId::BlockPathType,
-    mod_api::HookId::AdjacentBlockPathType,
-    mod_api::HookId::IsLadder,
+const SERIAL_SCOPED_HOOKS: &[(mod_api::HookId, &str)] = &[
+    (mod_api::HookId::CanEntityDestroy, "can_entity_destroy"),
+    (mod_api::HookId::BlockPathType, "block_path_type"),
+    (mod_api::HookId::AdjacentBlockPathType, "adjacent_block_path_type"),
+    (mod_api::HookId::IsLadder, "is_ladder"),
 ];
 
-/// Whether an installed mod listens to a hook any mob's turn can call, or gives entities parts
-/// (`goal_host`): then the pass ticks serially. A mod that hooks none of them (chat, commands,
-/// blocks, items) leaves parallel ticking on.
-fn mods_hook_every_turn() -> bool {
-    if mod_api::__private::mods().is_empty() {
-        return false;
+/// Why the installed mods keep the whole pass serial, if they do: a mod listens to one of
+/// [`SERIAL_HOOKS`], registers one of [`SERIAL_SCOPED_HOOKS`], gives entities parts (their goals
+/// run in the turn through `goal_host`), or a native mod's mixin runs in mob turns (the build's
+/// `HORIZON_MOB_TURN`). A mod that hooks none of them (chat, commands, blocks, items, damage,
+/// healing, deaths) leaves parallel ticking on.
+fn mods_keep_serial() -> Option<SerialReason> {
+    if option_env!("HORIZON_MOB_TURN") == Some("hooked") {
+        return Some(SerialReason::MobTurnMixin);
     }
-    EVERY_TURN_HOOKS
+    if mod_api::__private::mods().is_empty() {
+        return None;
+    }
+    if let Some(&(_, name)) = SERIAL_HOOKS
         .iter()
-        .any(|&hook| mod_api::__private::listened(hook))
-        || EVERY_TURN_SCOPED_HOOKS
-            .iter()
-            .any(|&hook| mod_api::__private::has_scoped_hook(hook))
-        || mod_api::__private::has_entity_parts()
+        .find(|&&(hook, _)| mod_api::__private::listened(hook))
+    {
+        return Some(SerialReason::Hook(name));
+    }
+    if let Some(&(_, name)) = SERIAL_SCOPED_HOOKS
+        .iter()
+        .find(|&&(hook, _)| mod_api::__private::has_scoped_hook(hook))
+    {
+        return Some(SerialReason::Hook(name));
+    }
+    if mod_api::__private::has_entity_parts() {
+        return Some(SerialReason::EntityParts);
+    }
+    None
 }
+
+/// Why a pass stayed serial, for `/async stats`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::game) enum SerialReason {
+    /// Fewer than two threads.
+    OneThread,
+    /// A mod listens to this hook ([`SERIAL_HOOKS`]).
+    Hook(&'static str),
+    /// A mod gives entities parts.
+    EntityParts,
+    /// A native mod's mixin runs in mob turns.
+    MobTurnMixin,
+    /// A mod watches entity sections.
+    Sections,
+    /// A lingering cloud doses mobs between their turns.
+    CloudDoses,
+    /// Test seeds repeat per thread.
+    TestSeeds,
+    /// Too little work to share: this many turns could run ahead.
+    TooFewTurns(usize),
+}
+
+impl SerialReason {
+    pub(in crate::game) fn describe(self) -> String {
+        match self {
+            Self::OneThread => "only one thread is configured".to_owned(),
+            Self::Hook(name) => format!("a mod listens to {name}"),
+            Self::EntityParts => "a mod gives entities parts".to_owned(),
+            Self::MobTurnMixin => "a native mod's mixin runs in mob turns".to_owned(),
+            Self::Sections => "a mod watches entity sections".to_owned(),
+            Self::CloudDoses => "a lingering potion cloud doses mobs".to_owned(),
+            Self::TestSeeds => "test seeds repeat per thread".to_owned(),
+            Self::TooFewTurns(n) => format!("too little work to share ({n} turns could run ahead)"),
+        }
+    }
+}
+
+/// The damage hooks a turn ahead lends its hits in place of the game's (`DamageLevel::with_hooks`):
+/// each asks whether a mod listens to its hook, which on the armed helper trips the tripwire and
+/// answers no, and then does what no hook does. A hit on a mob a mod would hear (damage,
+/// knockback, a totem, a shield, a death or its loot) so throws the copy away, and the mob takes
+/// its serial turn with the game's own hooks.
+const TRIPWIRE_DAMAGE: horizon_client::health::DamageHooks = horizon_client::health::DamageHooks {
+    invulnerable: Some(|_, _, vanilla| {
+        let _ = mod_api::__private::listened(mod_api::HookId::EntityInvulnerabilityCheck);
+        vanilla
+    }),
+    incoming: Some(|_, _, _, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingIncomingDamage);
+        false
+    }),
+    pre: Some(|_, _, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingDamagePre);
+    }),
+    post: Some(|_, _, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingDamagePost);
+    }),
+    knockback: Some(|_, _, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingKnockback);
+        false
+    }),
+    totem: Some(|_, _, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingUseTotem);
+        false
+    }),
+    death_protection: Some(|_, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingDeathProtection);
+        None
+    }),
+    shield: Some(|_, _, _, _, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingShieldBlock);
+    }),
+    // The game keeps a hit for the death and loot hooks it fires after the turn
+    // (`native_hooks::living_death::capture_hit`); a hit that would be kept trips instead.
+    accepted: Some(|_, _| {
+        let _ = mod_api::__private::listened(mod_api::HookId::LivingDeath)
+            || mod_api::__private::listened(mod_api::HookId::MobDied)
+            || mod_api::__private::listened(mod_api::HookId::LootDrops);
+        None
+    }),
+};
 
 /// What the pass lends the turns ahead: the loop's tick-start view and its choices.
 pub(in crate::game) struct Pass<'p, 'w> {
@@ -270,6 +366,8 @@ pub(in crate::game) struct Done {
     switched: Option<Option<u32>>,
     nanos: u64,
     panic: Option<Box<dyn Any + Send>>,
+    /// The turn asked a hook a mod listens to (the tripwire): never installed.
+    tripped: bool,
 }
 
 /// What a job works out for its mob.
@@ -659,12 +757,21 @@ impl Game<'_> {
         }
         ahead.counts = counts;
         let threads = super::threads();
-        if threads < 2
-            || !pass.sections_quiet
-            || pass.doses_due
-            || mods_hook_every_turn()
-            || horizon_client::random_source::repeating_per_thread()
-        {
+        let serial = if threads < 2 {
+            Some(SerialReason::OneThread)
+        } else if let Some(reason) = mods_keep_serial() {
+            Some(reason)
+        } else if !pass.sections_quiet {
+            Some(SerialReason::Sections)
+        } else if pass.doses_due {
+            Some(SerialReason::CloudDoses)
+        } else if horizon_client::random_source::repeating_per_thread() {
+            Some(SerialReason::TestSeeds)
+        } else {
+            None
+        };
+        if let Some(reason) = serial {
+            ahead.counts.serial = Some(reason);
             return ahead;
         }
         let host_uuid = if self.player.is_some() {
@@ -676,6 +783,7 @@ impl Game<'_> {
         let turns = jobs.iter().filter(|j| j.work == Work::Turn).count();
         // Despawn checks are cheap: they share out only along with the turns.
         if turns < 2 || turns as f64 * nanos_per_turn() < MIN_PARALLEL_NANOS {
+            ahead.counts.serial = Some(SerialReason::TooFewTurns(turns));
             return ahead;
         }
         let players = selection_players(self, &pass);
@@ -685,6 +793,15 @@ impl Game<'_> {
         fold_cost(turns, nanos);
         ahead.threads = threads;
         for (id, (work, d)) in done {
+            // A turn that tripped asked a mod's hook: thrown away whole, so the mob takes its
+            // serial turn (and a despawn check its serial check).
+            if d.tripped {
+                if work == Work::Turn {
+                    ahead.counts.tripped += 1;
+                }
+                ahead.retired.extend(d.mob);
+                continue;
+            }
             match work {
                 Work::Turn => ahead.done.insert(id, d),
                 Work::Despawn { .. } => ahead.despawns.insert(id, d),
@@ -926,6 +1043,24 @@ fn run_jobs<'w>(
     (done, nanos)
 }
 
+/// This thread's tripwire, armed for one job and disarmed when it drops, a panic included.
+struct Armed;
+impl Armed {
+    fn arm() -> Self {
+        mod_api::__private::set_tripwire(true);
+        Self
+    }
+    /// Whether the job asked a listened hook since the arming.
+    fn tripped(&self) -> bool {
+        mod_api::__private::tripwire_tripped()
+    }
+}
+impl Drop for Armed {
+    fn drop(&mut self) {
+        mod_api::__private::set_tripwire(false);
+    }
+}
+
 /// One mob's turn ahead, on a copy, as the loop would run it (`borrowed_tick.rs`): the
 /// equipment's tick, the block changes, the lent player, then `Mob::tick`.
 fn turn_ahead<'w>(
@@ -938,6 +1073,7 @@ fn turn_ahead<'w>(
     let original = &pass.mobs[job.slot];
     let mut events = Vec::new();
     let mut switched = None;
+    let armed = Armed::arm();
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut m = original.clone();
         super::super::inventory_tick::equipment_inventory_tick(
@@ -990,7 +1126,8 @@ fn turn_ahead<'w>(
             &mut attachments,
             &mut attachment_syncs,
         )
-        .with_attributes(pass.attributes);
+        .with_attributes(pass.attributes)
+        .with_hooks(&TRIPWIRE_DAMAGE);
         let kept = m.tick(&w, &mut level, &mut events);
         if let Some(selection) = tick_selection
             && selection.has_switched()
@@ -1000,6 +1137,10 @@ fn turn_ahead<'w>(
         }
         (m, kept)
     }));
+    // A turn that tripped and then panicked ran on answers no mod gave: its serial turn shows
+    // whether the panic is real.
+    let tripped = armed.tripped();
+    drop(armed);
     match run {
         Ok((mob, kept)) => Done {
             mob: Some(mob),
@@ -1009,6 +1150,7 @@ fn turn_ahead<'w>(
             switched,
             nanos: 0,
             panic: None,
+            tripped,
         },
         Err(payload) => Done {
             // Never installed: the loop takes its panic path and keeps the original.
@@ -1018,7 +1160,8 @@ fn turn_ahead<'w>(
             conn: job.conn,
             switched: None,
             nanos: 0,
-            panic: Some(payload),
+            panic: (!tripped).then_some(payload),
+            tripped,
         },
     }
 }
@@ -1031,15 +1174,18 @@ fn despawn_ahead<'w>(
     peaceful: bool,
 ) -> Done {
     let original = &pass.mobs[job.slot];
+    let armed = Armed::arm();
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut m = original.clone();
         let w = rebuild();
         let kept = horizon_client::mobs::ai::despawn_check(&mut m, &w, job.nearest_player, peaceful);
         (m, kept)
     }));
+    let tripped = armed.tripped();
+    drop(armed);
     let (mob, kept, panic) = match run {
         Ok((m, kept)) => (Some(m), kept, None),
-        Err(payload) => (None, true, Some(payload)),
+        Err(payload) => (None, true, (!tripped).then_some(payload)),
     };
     Done {
         mob,
@@ -1049,6 +1195,7 @@ fn despawn_ahead<'w>(
         switched: None,
         nanos: 0,
         panic,
+        tripped,
     }
 }
 

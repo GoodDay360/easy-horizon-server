@@ -116,6 +116,18 @@ pub fn listened(hook: HookId) -> bool {
     crate::listened(hook)
 }
 
+/// easy-horizon (Async): arms this thread's tripwire for a turn worked out ahead, or disarms it.
+/// While armed, no hook is listened on this thread and no dispatch reaches a mod; returns whether
+/// the tripwire tripped (a listened hook was asked) since it was armed.
+pub fn set_tripwire(armed: bool) -> bool {
+    crate::runtime::set_tripwire(armed)
+}
+
+/// easy-horizon (Async): whether this thread's armed tripwire has tripped.
+pub fn tripwire_tripped() -> bool {
+    crate::runtime::tripwire_tripped()
+}
+
 /// Resolve only subscribers to attachment changes. Manifest namespaces are fixed
 /// for an installation, while the player can still disable an individual mod.
 #[inline]

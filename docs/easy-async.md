@@ -40,10 +40,17 @@ These always keep the serial tick:
 - foxes, shulkers and mannequins
 - the types on `synchronized_entities`, and mod types not on `compatible_entities`
 - a pass in which a lingering potion cloud doses mobs between their turns
-- every mob, while a mod listens to a hook that any mob's turn can call: damage, targeting,
-  movement over blocks, pathfinding, breathing, death and the like. Mod code only runs on the server
-  thread, and a parallel turn must never skip it. A mod that hooks none of these (chat, commands,
-  blocks, items, maps) leaves parallel ticking on.
+- every mob, while a mod listens to a hook that a mob's turn asks on almost every move: its speed,
+  friction, jumps, falls, ladders, path types, targeting, what may see it or what it may break,
+  breathing, despawning, sleeping, taming, babies or effect ticks; or while a mod gives entities
+  parts. `/async stats` names the hook.
+
+Mod code only runs on the server thread, and a parallel turn must never skip it. So a turn worked out
+ahead runs with a tripwire: if it reaches a hook a mod listens to, the turn is thrown away whole and
+the mob takes its normal serial turn, where the mod is called as usual. A mod that hears only damage,
+knockback, healing, totems, shields, deaths or loot sends back just the mobs it would hear (the ones
+hurt, healed or killed that tick); the rest stay parallel. A mod that hooks none of these (chat,
+commands, blocks, items, maps) leaves parallel ticking on.
 
 Items, experience orbs, TNT, projectiles, minecarts, boats and falling blocks tick as before.
 
@@ -73,8 +80,8 @@ The same literals as the mod. `config` needs permission level 3, `stats` level 2
 | `/async config synchronizedEntities` | Lists `synchronized_entities` |
 | `/async config synchronizedEntities add <entity>` | Adds `minecraft:zombie` or `mymod:*` |
 | `/async config synchronizedEntities remove <entity>` | Removes one |
-| `/async stats` | Whether Async is on, its options, the mob count and the threads |
-| `/async stats entity [<top>]` | Mobs per level and how many ticked in parallel; with `<top>`, the commonest types |
+| `/async stats` | Whether Async is on, its options, the mob count, the threads, and per level why the last pass stayed serial or how many turns a mod's hook sent back |
+| `/async stats entity [<top>]` | Mobs per level, how many ticked in parallel and how many were redone serially; with `<top>`, the commonest types |
 | `/async stats entity <top> <ticks>` | Records each type's turn time for `<ticks>` ticks |
 
 A command that changes a setting also writes it into `server.toml`'s `[async]` section and leaves the

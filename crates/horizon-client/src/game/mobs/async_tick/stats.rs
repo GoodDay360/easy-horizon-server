@@ -13,6 +13,12 @@ use std::time::Duration;
 pub(in crate::game) struct LevelCounts {
     pub mobs: u32,
     pub parallel: u32,
+    /// Turns worked out ahead and thrown away because they asked a mod's hook (the tripwire).
+    pub tripped: u32,
+    /// Why the pass stayed serial, if it did.
+    pub serial: Option<super::mobs::SerialReason>,
+    /// The threads the pass ran its turns on; 0 for a serial pass.
+    pub threads: usize,
     /// Each type's mobs and how many of them took a parallel turn.
     pub types: FxHashMap<String, (u32, u32)>,
 }
@@ -39,8 +45,6 @@ struct State {
     recording: Option<Recording>,
     /// The last finished recording's report, kept for `/async stats`.
     report: Option<Vec<String>>,
-    /// The helper threads the last parallel pass used.
-    threads: usize,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -59,15 +63,14 @@ pub(in crate::game) fn recording() -> bool {
 /// time of each turn by type, `(type, parallel, nanos)`.
 pub(in crate::game) fn record_pass(
     level: &'static str,
-    counts: LevelCounts,
+    mut counts: LevelCounts,
     threads: usize,
     turns: &[(String, bool, u64)],
 ) {
     with(|s| {
+        // Each level's own last pass: a serial one shows 0 threads, not an older pass's.
+        counts.threads = threads;
         s.levels.insert(level, counts);
-        if threads > 0 {
-            s.threads = threads;
-        }
         if let Some(r) = s.recording.as_mut() {
             for (kind, parallel, nanos) in turns {
                 let t = r.types.entry(kind.clone()).or_default();
@@ -157,7 +160,8 @@ pub(in crate::game) fn snapshot() -> (
     with(|s| {
         let mut levels: Vec<_> = s.levels.iter().map(|(k, v)| (*k, v.clone())).collect();
         levels.sort_by_key(|(k, _)| *k);
-        (levels, s.threads, s.report.clone(), s.recording.is_some())
+        let threads = levels.iter().map(|(_, c)| c.threads).max().unwrap_or(0);
+        (levels, threads, s.report.clone(), s.recording.is_some())
     })
 }
 
