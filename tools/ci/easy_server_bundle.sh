@@ -91,7 +91,15 @@ HORIZON_LAUNCHER_HOME=$(mktemp -d)
 XDG_DATA_HOME=$(mktemp -d)
 XDG_CONFIG_HOME=$(mktemp -d)
 export HORIZON_HOME HORIZON_LAUNCHER_HOME XDG_DATA_HOME XDG_CONFIG_HOME HORIZON_NO_AUDIO=1
-run() { if [ -n "$qemu" ]; then "$qemu" "$@"; else "$@"; fi; }
+# qemu-user sizes the guest's main stack from RLIMIT_STACK (or QEMU_STACK_SIZE), not from what the
+# guest asks for: the engine needs a 136 MiB main stack (horizon-guest-stack), past a runner's 16 MiB.
+run() {
+    if [ -n "$qemu" ]; then
+        (ulimit -s 262144 2>/dev/null || true; QEMU_STACK_SIZE=256M "$qemu" "$@")
+    else
+        "$@"
+    fi
+}
 for p in horizon-server horizon-prepare easy-horizon-files; do
     run "$out/$p$exe" --version
 done
