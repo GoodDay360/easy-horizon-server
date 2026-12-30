@@ -182,8 +182,9 @@ enable = true
 ```
 
 Mobs take their turns in place on several cores, as in the Java mod, with no copies; each level checks that
-parallel is actually faster on its machine and stays serial where it isn't. While any mod is loaded, mob ticking
-stays serial (mod hooks run on the server thread only). It is not vanilla's serial tick: a mob in parallel sees the
+parallel is actually faster on its machine and stays serial where it isn't. Mobs tick in parallel with mods
+loaded too: a mod's hook still runs only on the server thread, which answers each call a helper hands it. A few
+hooks can't be handed over yet, and a level stays serial while a mod listens to one. It is not vanilla's serial tick: a mob in parallel sees the
 others as the tick found them. No mob or item is ever lost or doubled. [docs/easy-async.md](docs/easy-async.md) has
 every option, what stays serial, and the commands.
 

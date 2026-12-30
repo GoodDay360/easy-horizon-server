@@ -1,0 +1,82 @@
+diff --git a/crates/horizon-client/src/parallel.rs b/crates/horizon-client/src/parallel.rs
+index 5303a1e5d9..a89424ad30 100644
+--- a/crates/horizon-client/src/parallel.rs
++++ b/crates/horizon-client/src/parallel.rs
+@@ -792,6 +792,77 @@ fn par_chunks_mut_with<T: Send>(
+     share(lanes.min(count), &work);
+ }
+ 
++/// easy-horizon (Async): [`par_chunks_mut_on`] for work that hands calls back to this thread through
++/// `horizon_threads::relay` (mod hooks, which only run on the server thread). This thread takes
++/// chunks too and serves the helpers' calls between them, then serves until every helper is done,
++/// so a helper never waits on a thread that stopped listening; a panic here is raised only after
++/// that. While another phase holds the helpers, or for one chunk, every chunk runs here, where the
++/// calls run in place.
++pub fn par_chunks_mut_relayed<T: Send>(
++    items: &mut [T],
++    chunk: usize,
++    lanes: usize,
++    f: impl Fn(&mut [T]) + Send + Sync,
++) {
++    /// Takes the phase off the count however it ends, a panic included.
++    struct Phase<'a>(&'a Mutex<usize>);
++    impl Drop for Phase<'_> {
++        fn drop(&mut self) {
++            *self.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
++        }
++    }
++    let chunk = chunk.max(1);
++    let count = items.len().div_ceil(chunk);
++    let pool = (lanes > 1 && count >= 2).then(try_pool).flatten();
++    let Some(pool) = pool else {
++        for slice in items.chunks_mut(chunk) {
++            f(slice);
++        }
++        return;
++    };
++    let mut occupied = PHASES.lock().unwrap_or_else(PoisonError::into_inner);
++    if *occupied != 0 {
++        drop(occupied);
++        for slice in items.chunks_mut(chunk) {
++            f(slice);
++        }
++        return;
++    }
++    *occupied = 1;
++    drop(occupied);
++    let _phase = Phase(&PHASES);
++    let lanes = lanes.min(count);
++    let pending = Mutex::new(items.chunks_mut(chunk));
++    // The lock is only held while a chunk is taken, never while one runs.
++    let next = || {
++        pending
++            .lock()
++            .unwrap_or_else(PoisonError::into_inner)
++            .next()
++    };
++    let relay = horizon_threads::relay::Relay::new(lanes - 1);
++    pool.in_place_scope(|s| {
++        for _ in 1..lanes {
++            s.spawn(|_| {
++                relay.helper(|| {
++                    while let Some(slice) = next() {
++                        f(slice);
++                    }
++                })
++            });
++        }
++        let own = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loop {
++            relay.serve_pending();
++            let Some(slice) = next() else { break };
++            f(slice);
++        }));
++        relay.serve();
++        if let Err(payload) = own {
++            std::panic::resume_unwind(payload);
++        }
++    });
++}
++
+ /// [`par_map`] on `lanes` threads (a test's count, or a caller that caps them).
+ ///
+ /// The parts are small (four a thread) and go to whichever thread is free, this one too: a helper

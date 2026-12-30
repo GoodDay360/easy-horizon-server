@@ -171,17 +171,7 @@ impl Relay {
         loop {
             if let Some(request) = state.queue.pop_front() {
                 drop(state);
-                // SAFETY: the helper that made the request is blocked in `call` until the slot is
-                // written below, so the closure is alive and nothing else touches it.
-                let ended = catch_unwind(AssertUnwindSafe(|| unsafe { (*request.call.0)() })).err();
-                // From here the helper may wake and return; this request's `Arc` keeps the slot
-                // alive until the owner is done with it, its unlock included.
-                let slot = request.slot;
-                let mut outcome = lock(&slot.state);
-                *outcome = Some(ended);
-                slot.done.notify_one();
-                drop(outcome);
-                drop(slot);
+                run(request);
                 state = lock(&self.state);
                 continue;
             }
@@ -191,6 +181,33 @@ impl Relay {
             state = self.wake.wait(state).unwrap_or_else(PoisonError::into_inner);
         }
     }
+
+    /// On the owner: runs the calls handed so far and returns, without waiting for more: what the
+    /// owner does between its own pieces of work, so a helper waits at most one piece.
+    pub fn serve_pending(&self) {
+        assert!(self.is_owner(), "only the relay's owner serves it");
+        loop {
+            let Some(request) = lock(&self.state).queue.pop_front() else {
+                return;
+            };
+            run(request);
+        }
+    }
+}
+
+/// Runs one handed call on the owner and tells its helper.
+fn run(request: Request) {
+    // SAFETY: the helper that made the request is blocked in `call` until the slot is written
+    // below, so the closure is alive and nothing else touches it.
+    let ended = catch_unwind(AssertUnwindSafe(|| unsafe { (*request.call.0)() })).err();
+    // From here the helper may wake and return; this request's `Arc` keeps the slot alive until
+    // the owner is done with it, its unlock included.
+    let slot = request.slot;
+    let mut outcome = lock(&slot.state);
+    *outcome = Some(ended);
+    slot.done.notify_one();
+    drop(outcome);
+    drop(slot);
 }
 
 /// `f` on the owner of the relay this thread's helper work runs for, waiting until it ran; with no
@@ -208,6 +225,51 @@ pub fn call_on_owner<R>(f: impl FnOnce() -> R) -> R {
 /// Whether this thread runs a relay's helper work now (its mod calls go to the owner).
 pub fn on_helper() -> bool {
     !CURRENT.with(Cell::get).is_null()
+}
+
+thread_local! {
+    /// The value [`owner_scope`] lends this thread, with its type, while the scope runs.
+    static OWNER_DATA: Cell<(*mut (), Option<std::any::TypeId>)> =
+        const { Cell::new((std::ptr::null_mut(), None)) };
+}
+
+/// Lends `value` to this thread's [`with_owner_data`] calls while `f` runs: how the owner hands the
+/// state only it holds (the level's attachments) to the calls it runs for its helpers. Only this
+/// thread can reach it, and only inside `f`; an outer scope's value comes back after.
+pub fn owner_scope<T: 'static, R>(value: &mut T, f: impl FnOnce() -> R) -> R {
+    struct Restore((*mut (), Option<std::any::TypeId>));
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OWNER_DATA.with(|c| c.set(self.0));
+        }
+    }
+    let lent = (value as *mut T).cast::<()>();
+    let outer = OWNER_DATA.with(|c| c.replace((lent, Some(std::any::TypeId::of::<T>()))));
+    let _restore = Restore(outer);
+    f()
+}
+
+/// `f` on the value an enclosing [`owner_scope`] on this thread lends, if it lends a `T`; `None`
+/// otherwise (another thread, no scope, another type, or inside another `with_owner_data` of it,
+/// which holds it for the while: no two mutable references at once).
+pub fn with_owner_data<T: 'static, R>(f: impl FnOnce(&mut T) -> R) -> Option<R> {
+    let (ptr, ty) = OWNER_DATA.with(Cell::get);
+    if ptr.is_null() || ty != Some(std::any::TypeId::of::<T>()) {
+        return None;
+    }
+    struct PutBack((*mut (), Option<std::any::TypeId>));
+    impl Drop for PutBack {
+        fn drop(&mut self) {
+            OWNER_DATA.with(|c| c.set(self.0));
+        }
+    }
+    // Taken out while `f` runs, so a nested call finds none.
+    OWNER_DATA.with(|c| c.set((std::ptr::null_mut(), None)));
+    let _put_back = PutBack((ptr, ty));
+    // SAFETY: `ptr` is the `&mut T` an `owner_scope` on this thread holds for the whole of its `f`,
+    // which this call runs inside (the slot is cleared when that scope ends); the type matched;
+    // and the slot is empty while this reference lives, so it is the only one.
+    Some(f(unsafe { &mut *ptr.cast::<T>() }))
 }
 
 /// A reference that may travel to helper threads but is only ever opened on the thread that made it:
@@ -427,6 +489,75 @@ mod tests {
                 relay.serve();
             });
             assert_eq!(value.get(), 42);
+        });
+    }
+
+    #[test]
+    fn the_owner_serves_between_its_own_pieces_of_work() {
+        within_time("serve pending", || {
+            const HELPERS: usize = if cfg!(miri) { 2 } else { 4 };
+            let relay = Relay::new(HELPERS);
+            let calls = AtomicUsize::new(0);
+            std::thread::scope(|s| {
+                for _ in 0..HELPERS {
+                    s.spawn(|| {
+                        relay.helper(|| {
+                            for _ in 0..if cfg!(miri) { 5 } else { 50 } {
+                                call_on_owner(|| calls.fetch_add(1, Ordering::Relaxed));
+                            }
+                        })
+                    });
+                }
+                // The owner's own work, in pieces, serving between them; then the rest.
+                for _ in 0..if cfg!(miri) { 5 } else { 50 } {
+                    relay.serve_pending();
+                    std::hint::black_box((0..1000).sum::<u64>());
+                }
+                relay.serve();
+            });
+            assert_eq!(
+                calls.load(Ordering::Relaxed),
+                HELPERS * if cfg!(miri) { 5 } else { 50 }
+            );
+        });
+    }
+
+    #[test]
+    fn owner_data_is_lent_to_this_thread_only_and_once_at_a_time() {
+        within_time("owner data", || {
+            assert_eq!(with_owner_data::<u32, _>(|v| *v), None, "no scope");
+            let mut value = 5u32;
+            owner_scope(&mut value, || {
+                assert_eq!(with_owner_data::<u64, _>(|v| *v), None, "another type");
+                with_owner_data::<u32, _>(|v| {
+                    *v += 1;
+                    assert_eq!(with_owner_data::<u32, _>(|w| *w), None, "nested");
+                });
+                std::thread::scope(|s| {
+                    s.spawn(|| assert_eq!(with_owner_data::<u32, _>(|v| *v), None, "other thread"));
+                });
+                // A helper's handed call runs on this thread, inside the scope: it reaches the value.
+                let relay = Relay::new(1);
+                std::thread::scope(|s| {
+                    s.spawn(|| {
+                        relay.helper(|| {
+                            let got = call_on_owner(|| with_owner_data::<u32, _>(|v| {
+                                *v += 10;
+                                *v
+                            }));
+                            assert_eq!(got, Some(16));
+                        })
+                    });
+                    relay.serve();
+                });
+                let mut inner = 100u32;
+                owner_scope(&mut inner, || {
+                    assert_eq!(with_owner_data::<u32, _>(|v| *v), Some(100), "inner scope");
+                });
+                assert_eq!(with_owner_data::<u32, _>(|v| *v), Some(16), "outer comes back");
+            });
+            assert_eq!(value, 16);
+            assert_eq!(with_owner_data::<u32, _>(|v| *v), None, "scope over");
         });
     }
 

@@ -125,7 +125,25 @@ pub(crate) fn installed() -> Option<&'static Installed> {
     if let Some(installed) = TEST_MODS.get() {
         return Some(installed);
     }
+    // easy-horizon: a test's mods for every thread, as a server's are (`install_for_every_thread`).
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(installed) = TEST_EVERY_THREAD.get() {
+        return Some(installed);
+    }
     MODS.get()
+}
+
+// easy-horizon (Async): tests install their mods per thread (`TEST_MODS`), which a helper thread
+// never sees; a test of helper threads (Async's) installs them for every thread instead, the way a
+// server's are, through this. Tests and testing builds only.
+#[cfg(any(test, feature = "testing"))]
+static TEST_EVERY_THREAD: std::sync::OnceLock<&'static Installed> = std::sync::OnceLock::new();
+
+/// Installs `mods` for this thread and, once per process, as every other thread's (tests only).
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn install_for_every_thread(mods: Mods) -> bool {
+    let installed = install(mods);
+    TEST_EVERY_THREAD.set(installed).is_ok()
 }
 
 /// Per-hook "some installed mod subscribes, or a mixin patched it" bits for the production

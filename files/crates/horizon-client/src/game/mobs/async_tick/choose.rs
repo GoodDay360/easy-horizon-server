@@ -1,11 +1,14 @@
 //! Whether a level's mob pass runs its turns ahead or serially: Async times both on the machine it
-//! runs on and keeps the faster. A turn ahead costs a copy of the mob and its swap back, which a
-//! slow machine (a Raspberry Pi's memory) can pay more for than the threads save; the Java mod's
-//! cost model only asks whether there is enough work to share, never whether sharing wins.
+//! runs on and keeps the faster. Sharing the turns out costs the handing out, the waits at the end
+//! and the mod hooks handed back to the server thread, which a slow or busy machine (a Raspberry
+//! Pi, cores another program uses) can pay more for than the threads save; the Java mod's cost
+//! model only asks whether there is enough work to share, never whether sharing wins.
 //!
 //! Each level goes through: [`PROBE`] passes in parallel, [`PROBE`] serially, then [`HOLD`] passes
 //! in whichever ran faster per mob (parallel only when it wins by [`MARGIN`]), then [`PROBE`]
-//! passes of the other mode again, and so on. A pass counts only when this choice ran it: a pass
+//! passes of the other mode again, and so on. A hold ends early once the held mode's own average
+//! falls behind the other's last one (held parallel: slower than serial; held serial: parallel
+//! would win by the margin), so a level whose load changed doesn't wait out the minute. A pass counts only when this choice ran it: a pass
 //! serial for another reason (a mod hook, too few turns, the back-off) tells nothing about either
 //! mode. The time is the whole mob pass, from its start to its end, the serial loop included.
 //!
@@ -95,6 +98,16 @@ impl Level {
         if mode != self.mode() {
             return;
         }
+        if let (Phase::Hold(held, _), Some(p), Some(s)) = (self.phase, self.parallel, self.serial) {
+            let behind = match held {
+                Mode::Parallel => p > s,
+                Mode::Serial => p <= s * MARGIN,
+            };
+            if behind {
+                self.phase = Phase::Measure(held.other(), PROBE);
+                return;
+            }
+        }
         self.advance();
     }
 
@@ -135,7 +148,7 @@ static LEVELS: Mutex<Option<FxHashMap<&'static str, Level>>> = Mutex::new(None);
 /// Every pass parallel, never timed: `mob_tick_bench`'s `HORIZON_ASYNC_BENCH=parallel` only.
 static FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(feature = "mob-tick-bench")]
+#[cfg(any(test, feature = "mob-tick-bench"))]
 pub(in crate::game) fn force_parallel(on: bool) {
     FORCED.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -213,6 +226,27 @@ mod tests {
         // The machine got less busy: parallel wins now.
         run(&mut l, 50.0, 200.0, PROBE);
         assert_eq!(l.phase, Phase::Hold(Mode::Parallel, HOLD));
+    }
+
+    #[test]
+    fn a_held_mode_that_falls_behind_measures_the_other_again() {
+        let mut l = Level::default();
+        run(&mut l, 300.0, 200.0, 2 * PROBE);
+        assert_eq!(l.phase, Phase::Hold(Mode::Serial, HOLD));
+        // The serial passes got slower (more mobs fighting): parallel's 300 now wins by the margin.
+        run(&mut l, 300.0, 400.0, 30);
+        assert!(
+            matches!(l.phase, Phase::Measure(Mode::Parallel, _)),
+            "well before the minute is up: {:?}",
+            l.phase
+        );
+        run(&mut l, 300.0, 400.0, PROBE);
+        assert!(matches!(l.phase, Phase::Hold(Mode::Parallel, _)));
+        // A little noise near the line doesn't end a parallel hold; being slower does.
+        run(&mut l, 390.0, 400.0, 50);
+        assert!(matches!(l.phase, Phase::Hold(Mode::Parallel, _)));
+        run(&mut l, 600.0, 400.0, 30);
+        assert!(matches!(l.phase, Phase::Measure(Mode::Serial, _)));
     }
 
     #[test]

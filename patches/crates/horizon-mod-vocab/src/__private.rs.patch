@@ -1,8 +1,28 @@
 diff --git a/crates/horizon-mod-vocab/src/__private.rs b/crates/horizon-mod-vocab/src/__private.rs
-index 0cd9ae4774..514f6e7c7c 100644
+index 0cd9ae4774..bd70dfc7cd 100644
 --- a/crates/horizon-mod-vocab/src/__private.rs
 +++ b/crates/horizon-mod-vocab/src/__private.rs
-@@ -116,6 +116,13 @@ pub fn listened(hook: HookId) -> bool {
+@@ -110,12 +110,33 @@ pub fn install(mods: Mods) {
+     crate::install(mods);
+ }
+ 
++/// easy-horizon (Async): installs `mods` for every thread of the process, as a server's are. In a
++/// build with tests (`testing`), [`install`] is its own thread's alone, which helper threads never
++/// see; this is what a test or bench of helper threads uses there. Elsewhere it is [`install`].
++/// False if a list was installed for every thread already (once per process).
++pub fn install_for_every_thread(mods: Mods) -> bool {
++    #[cfg(any(test, feature = "testing"))]
++    return crate::runtime::install_for_every_thread(mods);
++    #[cfg(not(any(test, feature = "testing")))]
++    {
++        crate::install(mods);
++        true
++    }
++}
++
+ /// Whether an installed mod subscribes to `hook`.
+ #[inline]
+ pub fn listened(hook: HookId) -> bool {
      crate::listened(hook)
  }
  

@@ -18,6 +18,8 @@ mod commands;
 pub(in crate::game) mod choose;
 pub(in crate::game) mod mobs;
 pub(in crate::game) mod stats;
+#[cfg(test)]
+mod mod_tests;
 
 pub(in crate::game) use commands::run as run_command;
 
@@ -35,6 +37,92 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 /// Whether this process is a dedicated server (Async's thread rule takes one fewer otherwise).
 static DEDICATED: AtomicBool = AtomicBool::new(false);
 
+/// `mob_tick_bench`'s probe mod (`HORIZON_ASYNC_BENCH_MOD`): counts what it hears, as a boss mod
+/// reads and answers its hooks.
+#[cfg(feature = "mob-tick-bench")]
+mod bench_mod {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub(super) static HEARD: AtomicU64 = AtomicU64::new(0);
+    pub(super) struct Probe;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Probe {
+        fn living_incoming_damage(
+            &self,
+            _level: &mut dyn mod_api::LevelRandomHost,
+            event: &mut mod_api::LivingIncomingDamageEvent<'_>,
+        ) -> mod_api::Flow {
+            HEARD.fetch_add(1 + (event.entity as u64 & 1), Ordering::Relaxed);
+            mod_api::Flow::Continue
+        }
+        fn living_damage_pre(
+            &self,
+            _level: &mut dyn mod_api::LevelRandomHost,
+            _event: &mut mod_api::LivingDamagePreEvent<'_>,
+        ) {
+            HEARD.fetch_add(1, Ordering::Relaxed);
+        }
+        fn living_damage_post(
+            &self,
+            _level: &mut dyn mod_api::LevelRandomHost,
+            _event: &mut mod_api::LivingDamagePostEvent<'_>,
+        ) {
+            HEARD.fetch_add(1, Ordering::Relaxed);
+        }
+        fn living_knockback(
+            &self,
+            _level: &mut dyn mod_api::LevelRandomHost,
+            _event: &mut mod_api::LivingKnockbackEvent<'_>,
+        ) -> mod_api::Flow {
+            HEARD.fetch_add(1, Ordering::Relaxed);
+            mod_api::Flow::Continue
+        }
+        fn living_heal(
+            &self,
+            _context: &dyn mod_api::LoopContext,
+            _event: &mut mod_api::LivingHealEvent,
+        ) -> mod_api::Flow {
+            HEARD.fetch_add(1, Ordering::Relaxed);
+            mod_api::Flow::Continue
+        }
+    }
+}
+
+/// `mob_tick_bench` with its probe mod: every mob is poisoned and regenerates at its first pass, so
+/// the mod hears damage and healing in serial and parallel runs alike. Prints what the mod heard every
+/// 400 passes.
+#[cfg(feature = "mob-tick-bench")]
+pub(in crate::game) fn bench_hurt(mobs: &mut horizon_client::join_seq::JoinList<horizon_client::mobs::Mob>) {
+    static PASSES: AtomicU64 = AtomicU64::new(0);
+    if std::env::var_os("HORIZON_ASYNC_BENCH_MOD").is_none() {
+        return;
+    }
+    for i in 0..mobs.len() {
+        let mob = &mut mobs[i];
+        if !mob.removed && !mob.has_effect("minecraft:poison") {
+            mob.add_effect("minecraft:poison", 1_000_000, 0);
+            mob.add_effect("minecraft:regeneration", 1_000_000, 0);
+        }
+    }
+    let passes = PASSES.fetch_add(1, Ordering::Relaxed) + 1;
+    if passes % 400 == 0 {
+        eprintln!(
+            "async bench: {passes} passes, the probe mod heard {} calls",
+            bench_mod::HEARD.load(Ordering::Relaxed)
+        );
+    }
+}
+
+/// Tests only: Async on or off, and with `parallel_only` every pass parallel (no timing choice).
+#[cfg(test)]
+pub(in crate::game) fn set_for_test(enable: bool, parallel_only: bool) {
+    install(AsyncTick {
+        enable,
+        ..AsyncTick::default()
+    });
+    choose::force_parallel(parallel_only);
+    choose::clear();
+}
+
 /// `mob_tick_bench` only (the `mob-tick-bench` feature, never in a server build):
 /// `HORIZON_ASYNC_BENCH=parallel` turns Async on with every pass parallel, `auto` turns it on with
 /// the timed choice (`choose.rs`), anything else leaves it off. Read once, at the first pass.
@@ -42,6 +130,18 @@ static DEDICATED: AtomicBool = AtomicBool::new(false);
 pub(in crate::game) fn bench_setup() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        // `HORIZON_ASYNC_BENCH_MOD=1`: a mod listening to what a boss mod does (incoming, pre and
+        // post damage, knockback, healing), installed for the whole process as a server installs its
+        // mods, with the game's own hook bridges.
+        if std::env::var_os("HORIZON_ASYNC_BENCH_MOD").is_some() {
+            let mods: mod_api::Mods =
+                vec![mod_api::ModEntry::new("bench_probe", Box::new(bench_mod::Probe))].into();
+            // For every thread: the bench builds with the mod API's `testing` feature (an example
+            // gets the dev-dependencies), where a plain install is this thread's alone.
+            mod_api::__private::install_for_every_thread(mods);
+            crate::entry::install_client_hooks();
+            eprintln!("async bench: probe mod installed");
+        }
         let mode = std::env::var("HORIZON_ASYNC_BENCH").unwrap_or_default();
         if mode == "parallel" || mode == "auto" {
             DEDICATED.store(true, Ordering::Relaxed);

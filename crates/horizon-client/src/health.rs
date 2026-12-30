@@ -372,6 +372,28 @@ impl<'a> DamageLevel<'a> {
         self.attributes = Some(attributes);
         self
     }
+    /// easy-horizon (Async): the same level lending `hooks` to its hits, for a mob's turn on a helper
+    /// thread, whose hooks run on the server thread (`game/mobs/async_tick/mobs.rs`).
+    pub fn with_hooks(mut self, hooks: &'a DamageHooks) -> Self {
+        self.hooks = hooks;
+        self
+    }
+    /// easy-horizon (Async): the same level reading `registries`, as a lent level does.
+    pub fn with_block_registries(mut self, registries: &'a crate::command::args::Registries) -> Self {
+        self.block_registries = Some(registries);
+        self
+    }
+    /// easy-horizon (Async): swaps this level's own attachments and their sync marks with the given
+    /// ones: a helper's level takes the lent level's for one hook call on the server thread, and
+    /// gives them back after (`game/mobs/async_tick/mobs.rs`).
+    pub fn swap_attachments(
+        &mut self,
+        attachments: &mut horizon_mod_runtime::attachments::Attachments,
+        syncs: &mut crate::fast_hash::FxHashSet<horizon_mod_runtime::attachments::Holder>,
+    ) {
+        std::mem::swap(self.attachments, attachments);
+        std::mem::swap(self.attachment_syncs, syncs);
+    }
     /// Attach the world epoch so `LivingView::entity` carries the live world epoch.
     pub fn with_epoch(mut self, epoch: Option<mod_api::WorldEpoch>) -> Self {
         self.epoch = epoch;

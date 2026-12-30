@@ -336,6 +336,7 @@ impl Game<'_> {
                 if cursor == 0 && !resuming && positions.is_none() {
                     ahead = self.async_mobs_ahead(crate::game::async_tick::mobs::Pass {
                         mobs: &mut mobs,
+                        level: &mut level,
                         snapshot: &snapshot,
                         grid: &grid,
                         index: &index,
