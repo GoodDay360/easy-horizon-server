@@ -1,0 +1,13 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 735361159c..c181765ae6 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,6 +1,8 @@
+ [workspace]
+ exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/pp-rs", "third_party/libmimalloc-sys", "ios/rust/winit", "tools/fixtures/paper-trace-mod"]
+ members = [
++    # easy-horizon: the pinned Minecraft files from Mojang, for preparing without a launcher.
++    "crates/easy-horizon-files",
+     "crates/horizon-guest-stack",
+     "crates/horizon-mod-vocab",
+     "crates/horizon-game-discovery",

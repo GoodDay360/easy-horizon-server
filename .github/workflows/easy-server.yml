@@ -1,0 +1,83 @@
+name: easy-server
+
+# easy-horizon: the server bundle's targets (tools/ci/easy_server_bundle.sh), without a release.
+# Every push to main and every pull request checks that the server still compiles for armv7
+# (`cargo check`, which finds 32-bit errors). Started by hand (Actions, easy-server, Run workflow)
+# it builds the whole bundle and the facts archive too, kept as the run's artifacts. Releases build
+# them in easy-release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which bundle
+        type: choice
+        # Add a platform's name here too (tools/ci/easy_server_bundle.sh).
+        options: [armv7]
+        default: armv7
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same entries as easy-release.yml's server matrix.
+        include:
+          - { name: armv7, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: easy-server-check-${{ matrix.name }}
+      - run: bash tools/ci/easy_server_bundle.sh ${{ matrix.name }} --check
+        shell: bash
+
+  facts:
+    if: github.event_name == 'workflow_dispatch'
+    # The facts archive (tools/ci/easy_facts.sh): the tables a server assembles its game files from,
+    # in Rust, with its own download of Mojang's client jar. Built from this commit, like the bundle.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: easy-facts
+      - run: bash tools/ci/easy_facts.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: facts
+          path: dist/horizon-facts-*.zip
+
+  server:
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    name: server ${{ inputs.target }}
+    # A Windows target builds on Windows; the others on Ubuntu (natively, or cross with qemu).
+    runs-on: ${{ startsWith(inputs.target, 'windows') && 'windows-latest' || 'ubuntu-22.04' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: easy-server-${{ inputs.target }}
+      - run: bash tools/ci/easy_server_bundle.sh ${{ inputs.target }}
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ inputs.target }}
+          path: |
+            dist/easy-horizon-server-*.tar.gz
+            dist/easy-horizon-server-*.zip
