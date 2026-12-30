@@ -1,0 +1,17 @@
+diff --git a/crates/horizon-threads/src/unwind.rs b/crates/horizon-threads/src/unwind.rs
+index 5abd247265..b0c69fd2a8 100644
+--- a/crates/horizon-threads/src/unwind.rs
++++ b/crates/horizon-threads/src/unwind.rs
+@@ -61,6 +61,12 @@ impl Regs {
+                 lr: m.regs[30] as usize,
+             }
+         }
++        // easy-horizon: other CPUs (armv7) take no samples (sampler::start refuses there).
++        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
++        {
++            let _ = uc;
++            Self::default()
++        }
+     }
+ }
+ 

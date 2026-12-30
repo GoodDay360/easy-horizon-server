@@ -61,6 +61,12 @@ impl Regs {
                 lr: m.regs[30] as usize,
             }
         }
+        // easy-horizon: other CPUs (armv7) take no samples (sampler::start refuses there).
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            let _ = uc;
+            Self::default()
+        }
     }
 }
 

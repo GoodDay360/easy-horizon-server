@@ -67,11 +67,13 @@ beside `horizon-engine` in the bundle, built by `cargo horizon-mod wasm-std` wit
   Minecraft files into a temporary folder (never published), prepares them with the Java exporters, and packs the
   tables with `horizon-prepare pack-facts`.
 
-The `easy-release` workflow runs both for every release and signs their files with the launcher's. If either
-fails, the launcher's release still goes out, without the server files. The `easy-server` workflow runs
-`easy_server_bundle.sh armv7 --check` (a cross `cargo check`, which catches code that only compiles on 64-bit) on
-every push to `main` and every pull request; started by hand, it also builds the bundle and the facts archive and
-keeps them as run artifacts.
+One workflow, `easy-server.yml`, runs them, and what it runs depends on the push:
+
+- A push to `main`, or a pull request: only `easy_server_bundle.sh armv7 --check`, a cross `cargo check` that
+  catches code which only compiles on 64-bit. No release.
+- A push to `build`: the draft release. The launcher, the server bundle and the facts archive are built and signed
+  together. If the bundle or the facts archive fails, the launcher's release still goes out, without them.
+- Started by hand: the bundle and the facts archive only, kept as run artifacts, with no release.
 
 ## Adding a platform
 
@@ -79,7 +81,7 @@ The game-files steps are the same on every platform; only the programs differ. T
 Rust-only route:
 
 1. Add its entry to `tools/ci/easy_server_bundle.sh` (commented examples for x86-64 Linux and Windows are there).
-2. Add it to the server matrix in `easy-release.yml` and `easy-server.yml`, with the runner it builds on.
+2. Add it to the `server` and `check` matrices in `easy-server.yml`, with the runner it builds on.
 3. Uncomment or add its line in the bundle table near the top of `./horizon-server`.
 
 That platform then sets up like armv7, and the launcher route is no longer used for it.

@@ -14,8 +14,8 @@
 #
 # A platform is one entry below. A cross target (built on an Ubuntu x86-64 runner) names Ubuntu's cross gcc prefix
 # and the qemu that runs its programs for the check at the end; a native one (built on a runner of its own: the
-# `os` of its matrix entry in easy-release.yml) names neither. Adding one: an entry here, a matrix entry in
-# easy-release.yml and easy-server.yml, and its line in ./horizon-server's bundle table.
+# `os` of its matrix entry in easy-server.yml) names neither. Adding one: an entry here, an entry in the `server`
+# and `check` matrices of easy-server.yml, and its line in ./horizon-server's bundle table.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

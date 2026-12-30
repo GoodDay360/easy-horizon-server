@@ -547,6 +547,13 @@ pub struct Session {
 
 /// Starts sampling every registered thread `select` accepts and that no other session samples.
 pub fn start(config: Config, select: impl Fn(&str) -> bool) -> io::Result<Session> {
+    // easy-horizon: registers and unwinding (framehop) are x86-64 and aarch64 only.
+    if cfg!(not(any(target_arch = "x86_64", target_arch = "aarch64"))) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "stack sampling needs an x86-64 or 64-bit ARM CPU",
+        ));
+    }
     os::install_handler()?;
     let copy = match config.unwind {
         Unwind::FramePointer if unwind::native_reader_available() => 0,
@@ -634,7 +641,8 @@ impl Session {
                     TAG_FRAMES => {
                         let (words, _) = payload.as_chunks::<8>();
                         for (slot, w) in record.frames.iter_mut().zip(words) {
-                            *slot = usize::from_ne_bytes(*w);
+                            // easy-horizon: 8-byte words on every target (32-bit builds).
+                            *slot = u64::from_ne_bytes(*w) as usize;
                         }
                         payload.len() / 8
                     }
