@@ -4,14 +4,19 @@ A [Horizon](https://gitlab.com/horizon-rust/horizon) server (Minecraft: Java Edi
 in one command. Vanilla 26.4.1 clients and Horizon clients can join it.
 
 ```sh
-git clone https://github.com/GoodDay360/easy-horizon-server
-cd easy-horizon-server
+mkdir my-server && cd my-server
+curl -fsSLO https://raw.githubusercontent.com/GoodDay360/easy-horizon-server/main/horizon-server
+chmod +x horizon-server
 ./horizon-server start
 ```
 
-The first start asks whether you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), downloads what
-the server needs, sets it up and runs it, with its console in your terminal. Ctrl-C stops it and saves the world.
-Later starts skip the setup and run at once.
+That one file (about 12 KB) is all you need: there is no need to clone this repository on the server. The
+first start asks whether you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), downloads the server
+build from this repository's latest release and Minecraft's client jar from Mojang, sets it up and runs it, with
+its console in your terminal. Ctrl-C stops it and saves the world. Later starts skip the setup and run at once.
+
+Everything goes into `horizon-server-data/` beside the script. A clone of the repository is only needed to build
+or change the server; the script works from a clone too, and keeps its data in `.local/easy-server` there.
 
 This is an unofficial fork of Horizon. It isn't made by or affiliated with the Horizon team, Mojang or Microsoft.
 
@@ -70,9 +75,8 @@ the address only with people you trust.
 
 ## Where everything is kept
 
-Everything goes into one data folder: `.local/easy-server` when you run the script from a clone,
-`horizon-server-data` beside the script when you copied the script alone, or the folder `HORIZON_SERVER_HOME`
-names.
+Everything goes into one data folder: `horizon-server-data` beside the script, `.local/easy-server` when you run
+the script from a clone of the repository, or the folder `HORIZON_SERVER_HOME` names.
 
 ```text
 <data folder>/
@@ -123,7 +127,7 @@ What a process manager, a hosting panel or a container needs to know:
 
 | | |
 |---|---|
-| Start command | `./horizon-server start --accept-eula --port <port>`, run in the clone (or beside the script). It stays in the foreground |
+| Start command | `./horizon-server start --accept-eula --port <port>`, in the folder that holds the script. It stays in the foreground |
 | Data folder | `HORIZON_SERVER_HOME=<folder>`; point it at the panel's persistent storage |
 | Console | Each line on stdin is a console command (`say hi`, `op Alex`, `list`). The log goes to stdout and `logs/latest.log`. With no stdin (a service, a detached container), the server just runs |
 | Ready line | `Done (1.234s)! For help, type "help"`: match `)! For help, type ` |
@@ -143,7 +147,7 @@ and `HORIZON_SERVER_HOME=/home/container` with `HORIZON_EULA` as a variable. Ups
 (`packaging/server/pterodactyl-egg.json`) installs upstream's x86-64 release, not this one.
 
 **systemd**, on the Raspberry Pi itself. Save this as `/etc/systemd/system/horizon.service`, with your user and
-the clone's path:
+the folder that holds the script:
 
 ```ini
 [Unit]
@@ -153,9 +157,9 @@ Wants=network-online.target
 
 [Service]
 User=pi
-WorkingDirectory=/home/pi/easy-horizon-server
+WorkingDirectory=/home/pi/my-server
 Environment=HORIZON_EULA=true
-ExecStart=/home/pi/easy-horizon-server/horizon-server start
+ExecStart=/home/pi/my-server/horizon-server start
 # SIGTERM stops the server cleanly; saving a big world takes a moment.
 TimeoutStopSec=120
 Restart=on-failure
