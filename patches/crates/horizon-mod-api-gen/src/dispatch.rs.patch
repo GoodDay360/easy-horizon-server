@@ -1,0 +1,49 @@
+diff --git a/crates/horizon-mod-api-gen/src/dispatch.rs b/crates/horizon-mod-api-gen/src/dispatch.rs
+index 72d0c0e1cc..d63c5d8223 100644
+--- a/crates/horizon-mod-api-gen/src/dispatch.rs
++++ b/crates/horizon-mod-api-gen/src/dispatch.rs
+@@ -1177,6 +1177,9 @@ pub(super) fn emit<'a>(
+             let names: Vec<_> = carried.iter().map(|(arg, _)| arg.as_str()).collect();
+             format!("let calls::{carrier} {{ {} }} = call;\n", names.join(", "))
+         };
++        // easy-horizon (Async): the listeners run through `relay`, which on an Async helper thread
++        // hands them to the server thread and waits; plain code everywhere else.
++        let body = relay(&body);
+         dispatch.push_str(&format!(
+             "#[doc(hidden)] pub fn dispatch_{name}({dispatch_params}) {{ {unpack}{early_return}\n{body} }}\n"
+         ));
+@@ -1195,8 +1198,9 @@ pub(super) fn emit<'a>(
+                 "for {part_item} in super::entered_parts({part_list}, \"{name}\") {{ {} }}",
+                 call(&part_item, "break"),
+             );
++            let part_body = relay(&format!("{part_lookup} {build} {part_calls} {write_back}"));
+             dispatch.push_str(&format!(
+-                "#[doc(hidden)] pub fn dispatch_{name}_part({part_params}) {{ {unpack}{part_lookup} {build} {part_calls} {write_back} }}\n"
++                "#[doc(hidden)] pub fn dispatch_{name}_part({part_params}) {{ {unpack}{part_body} }}\n"
+             ));
+         }
+     }
+@@ -1231,6 +1235,23 @@ struct StackCrossing {
+ 
+ /// Declared owned-value arguments select this guarded conversion seam. Event records
+ /// are built explicitly at their game call sites, not inferred from game bodies.
++
++/// easy-horizon (Async): `body`, a dispatch function's listener calls, run through the mod API's
++/// relay slot (`runtime::relay_dispatch`) where the crate is built with `easy_relay` (the mod API's
++/// own build sets it): an Async helper thread hands them to the server thread and waits, and every
++/// other thread runs them in place. Without the cfg (the generator's own compile probes) the body runs
++/// as it always did. A `return` in the body leaves the closure, which ends the function either way.
++/// The body may move its arguments, so it is a run-once closure the relay's closure calls once.
++fn relay(body: &str) -> String {
++    format!(
++        "{{ #[cfg(easy_relay)] let __relay = super::runtime::relay_dispatch; \
++         #[cfg(not(easy_relay))] let __relay = |f: &mut dyn FnMut()| f(); \
++         fn __run_once<F: FnOnce()>(f: F) {{ f() }} \
++         let mut __once = Some(|| {{ {body} }}); \
++         __relay(&mut || if let Some(__body) = __once.take() {{ __run_once(__body) }}); }}"
++    )
++}
++
+ #[cfg(test)]
+ fn stack_crossing(
+     args: &[(String, &Type)],

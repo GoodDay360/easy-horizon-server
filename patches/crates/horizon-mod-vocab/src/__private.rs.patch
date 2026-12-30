@@ -1,21 +1,16 @@
 diff --git a/crates/horizon-mod-vocab/src/__private.rs b/crates/horizon-mod-vocab/src/__private.rs
-index 0cd9ae4774..d8db79702d 100644
+index 0cd9ae4774..514f6e7c7c 100644
 --- a/crates/horizon-mod-vocab/src/__private.rs
 +++ b/crates/horizon-mod-vocab/src/__private.rs
-@@ -116,6 +116,18 @@ pub fn listened(hook: HookId) -> bool {
+@@ -116,6 +116,13 @@ pub fn listened(hook: HookId) -> bool {
      crate::listened(hook)
  }
  
-+/// easy-horizon (Async): arms this thread's tripwire for a turn worked out ahead, or disarms it.
-+/// While armed, no hook is listened on this thread and no dispatch reaches a mod; returns whether
-+/// the tripwire tripped (a listened hook was asked) since it was armed.
-+pub fn set_tripwire(armed: bool) -> bool {
-+    crate::runtime::set_tripwire(armed)
-+}
-+
-+/// easy-horizon (Async): whether this thread's armed tripwire has tripped.
-+pub fn tripwire_tripped() -> bool {
-+    crate::runtime::tripwire_tripped()
++/// easy-horizon (Async): where generated dispatch runs its listeners, installed once by the game
++/// (`horizon_threads::relay::call_on_owner`, so mod code from an Async helper runs on the server
++/// thread); false if one already was.
++pub fn set_owner_call(call: fn(&mut dyn FnMut())) -> bool {
++    crate::runtime::set_owner_call(call)
 +}
 +
  /// Resolve only subscribers to attachment changes. Manifest namespaces are fixed

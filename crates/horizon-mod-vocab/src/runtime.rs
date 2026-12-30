@@ -276,52 +276,34 @@ pub(crate) fn patched(hook: generated::HookId) -> bool {
 #[inline]
 pub(crate) fn listened(hook: generated::HookId) -> bool {
     #[cfg(not(any(test, feature = "testing")))]
-    let on = LISTENED_BITS[hook as usize].load(std::sync::atomic::Ordering::Relaxed);
+    return LISTENED_BITS[hook as usize].load(std::sync::atomic::Ordering::Relaxed);
     #[cfg(any(test, feature = "testing"))]
-    let on = patched(hook)
-        || installed().is_some_and(|installed| installed.subscribers.contains_any(hook as usize));
-    // easy-horizon: an armed thread (Async's turn ahead) asks no mod.
-    on && !tripwire_stops()
+    {
+        patched(hook)
+            || installed()
+                .is_some_and(|installed| installed.subscribers.contains_any(hook as usize))
+    }
 }
 
-// easy-horizon: the Async mod's tripwire (horizon-client `game/mobs/async_tick/mobs.rs`). A helper
-// thread works a mob's turn ahead on a copy and must never run mod code, which only runs on the
-// server thread. While its thread is armed, a listened hook answers "not listened" there, and no
-// dispatch reaches a mod; either records a trip, and the copy that tripped is thrown away for the
-// mob's serial turn, where the mod is called as usual. Unarmed threads are untouched, and the
-// thread-local is read only when a mod listens.
-thread_local! {
-    static TRIPWIRE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-const TRIPWIRE_ARMED: u8 = 1;
-const TRIPWIRE_TRIPPED: u8 = 2;
+// easy-horizon: where generated dispatch runs its listeners (the Async mod's relay). The game may
+// install `horizon_threads::relay::call_on_owner`: on an Async helper thread it hands the listeners
+// to the server thread and waits, so mod code only ever runs there; on every other thread, and while
+// nothing is installed, they run in place. Only reached once a mod listens (the dispatch's
+// `listened` check comes first).
+static OWNER_CALL: std::sync::OnceLock<fn(&mut dyn FnMut())> = std::sync::OnceLock::new();
 
-/// Whether this thread is armed: then it records a trip and the caller asks no mod.
+/// A generated dispatch's listener calls (`horizon-mod-api-gen`'s `relay`).
 #[inline]
-pub(crate) fn tripwire_stops() -> bool {
-    TRIPWIRE.with(|t| {
-        let state = t.get();
-        if state & TRIPWIRE_ARMED == 0 {
-            return false;
-        }
-        t.set(state | TRIPWIRE_TRIPPED);
-        true
-    })
+pub(crate) fn relay_dispatch(listeners: &mut dyn FnMut()) {
+    match OWNER_CALL.get() {
+        Some(call) => call(listeners),
+        None => listeners(),
+    }
 }
 
-/// Arms this thread's tripwire (clearing any trip) or disarms it; returns whether it tripped since
-/// it was armed.
-pub(crate) fn set_tripwire(armed: bool) -> bool {
-    TRIPWIRE.with(|t| {
-        let tripped = t.get() & TRIPWIRE_TRIPPED != 0;
-        t.set(if armed { TRIPWIRE_ARMED } else { 0 });
-        tripped
-    })
-}
-
-/// Whether this thread's armed tripwire has tripped.
-pub(crate) fn tripwire_tripped() -> bool {
-    TRIPWIRE.with(|t| t.get() & TRIPWIRE_TRIPPED != 0)
+/// Installs where dispatch runs its listeners; false if one already was.
+pub(crate) fn set_owner_call(call: fn(&mut dyn FnMut())) -> bool {
+    OWNER_CALL.set(call).is_ok()
 }
 
 pub(crate) fn listening_mods(hook: generated::HookId) -> Vec<&'static str> {
@@ -688,8 +670,6 @@ pub(crate) fn listening(
             .filter(move |subscriber| {
                 !installed.disabled[subscriber.index].load(std::sync::atomic::Ordering::Relaxed)
             })
-            // easy-horizon: an armed thread reaches no mod (`tripwire_stops`).
-            .filter(|_| !tripwire_stops())
             .map(move |subscriber| {
                 (
                     subscriber.receives_cancelled,
@@ -889,32 +869,5 @@ mod patched_tests {
         assert!(ticker().is_none());
         super::note_patched([HOOK_TARGETS[HookId::BlockEntitySceneTick as usize]].into_iter());
         assert_eq!(ticker(), known);
-    }
-}
-
-// easy-horizon: the Async mod's tripwire (`tripwire_stops`).
-#[cfg(test)]
-mod easy_tripwire_tests {
-    #[test]
-    fn an_armed_thread_hears_no_hook_and_records_that_it_asked() {
-        use crate::generated::{HOOK_TARGETS, HookId};
-        // A patched hook is listened with no trait mod installed (on this test thread only).
-        super::note_patched([HOOK_TARGETS[HookId::FluidFlow as usize]].into_iter());
-        assert!(super::listened(HookId::FluidFlow));
-        assert!(!super::set_tripwire(true));
-        // A hook nobody listens to answers as always, and trips nothing.
-        assert!(!super::listened(HookId::LivingJumpVelocity));
-        assert!(!super::tripwire_tripped());
-        // A listened one is not listened here, and the ask is recorded.
-        assert!(!super::listened(HookId::FluidFlow));
-        assert!(super::tripwire_tripped());
-        assert!(super::listening(HookId::FluidFlow).next().is_none());
-        // Disarming reports the trip and restores the answers.
-        assert!(super::set_tripwire(false));
-        assert!(!super::tripwire_tripped());
-        assert!(super::listened(HookId::FluidFlow));
-        // Arming again starts with no trip.
-        assert!(!super::set_tripwire(true));
-        assert!(!super::set_tripwire(false));
     }
 }

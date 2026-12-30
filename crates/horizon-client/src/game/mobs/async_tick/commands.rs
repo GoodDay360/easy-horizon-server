@@ -42,7 +42,7 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
             })
             .map_err(fail)?;
             // A level that backed off tries again at once, on or off.
-            super::mobs::clear_backoff();
+            super::choose::clear();
             if !now {
                 stats::clear_levels();
             }
@@ -51,7 +51,7 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
         }
         "async.config.reload" => {
             super::reload().map_err(fail)?;
-            super::mobs::clear_backoff();
+            super::choose::clear();
             game.system_message(Text::literal("Async: server.toml [async] reloaded"));
             if !super::enabled() {
                 stats::clear_levels();
@@ -149,18 +149,12 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
                 "  Threads: {} configured, {threads} in the last pass",
                 super::threads()
             )));
-            // Each level's last pass: why it stayed serial, or how many turns ahead a mod's hook
-            // sent back to the serial loop.
+            // Each level's last pass: why it stayed serial, if it did.
             for (level, counts) in &levels {
                 if let Some(reason) = counts.serial {
                     game.system_message(Text::literal(format!(
                         "  {level}: serial, {}",
                         reason.describe()
-                    )));
-                } else if counts.tripped > 0 {
-                    game.system_message(Text::literal(format!(
-                        "  {level}: {} turns redone serially (they reached a mod's hook)",
-                        counts.tripped
                     )));
                 }
             }
@@ -188,8 +182,8 @@ pub(in crate::game) fn run(game: &mut Game<'_>, id: &str, ctx: &Context) -> Resu
             for (level, counts) in &levels {
                 total += counts.mobs;
                 game.system_message(Text::literal(format!(
-                    "  {level}: {} mobs, {} in parallel, {} redone serially",
-                    counts.mobs, counts.parallel, counts.tripped
+                    "  {level}: {} mobs, {} in parallel",
+                    counts.mobs, counts.parallel
                 )));
             }
             if levels.is_empty() {

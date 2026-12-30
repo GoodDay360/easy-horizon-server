@@ -27,36 +27,34 @@ Every other key starts at the Async mod's default:
 
 ## What runs in parallel
 
-At the start of each level's mob pass, the turns of the mobs that may run in parallel are worked out on
-helper threads, each on a copy of its mob. The server thread then goes through the mobs in their usual
-order and puts each finished copy in its place. A pass with too little work for the threads (under about
-half a millisecond, measured as it runs) stays serial.
+As in the Java mod, nothing is copied: at the start of each level's mob pass, the mobs that may run in
+parallel take their turns in place, on the real mobs, spread over helper threads. Each turn reads the
+other mobs as they stood at the start of the tick and writes only its own mob, so turns can't step on
+each other. The server thread then goes through the mobs in their usual order and finishes each turn
+ahead where it would have happened (its events, deaths, removal). A pass with too little work for the
+threads (under about half a millisecond, measured as it runs) stays serial.
 
-These always keep the serial tick:
+The helpers are the game's own `tick-helper` threads, started once and kept for the server's life, at a
+lower priority than the server thread, as the Java mod keeps one pool. The server thread takes a share of
+the turns too. Mobs are handed out in runs of neighbours (by 4x4-chunk area, and in parts of about a
+quarter of a millisecond, as in the Java mod), so no thread is started for any of it.
 
-- the mob types a mod hooks the ticks of, and mobs with a mod's potion effect (Async keeps modded
-  entities on the main thread too); the other types stay parallel
+### Parallel only where it's faster
+
+Each level times its whole mob pass both ways: 40 passes in parallel, 40 serially, then a minute (1200
+passes) of whichever was faster per mob, then the other way again for 40 passes, and so on. Parallel has
+to be at least 5% faster to be kept. `/async stats` shows which one a level uses and both times, and
+`/async config toggle` or `reload` start the measuring afresh.
+
+### What stays serial
+
+- **every pass, while any mod is loaded.** A mod's hooks run only on the server thread, and the hooks a
+  mob's turn reaches read state only the server thread holds (the mods' parts tables, the level's and the
+  entities' attachments). Upstream's own parallel mob ticking keeps the same rule. `/async stats` says so.
 - riders, vehicles and mounts a player controls
 - foxes, shulkers and mannequins
-- the types on `synchronized_entities`, and mod types not on `compatible_entities`
+- the types on `synchronized_entities`
 - a pass in which a lingering potion cloud doses mobs between their turns
-- every mob, while a mod listens to one of the few hooks a parallel turn can't notice: a mod
-  block's `block_step_on`, `mob_despawn`, `can_continue_sleeping` or `apply_effect_tick`; or while
-  a mod gives entities parts. `/async stats` names the hook.
-
-Mod code only runs on the server thread, and a parallel turn must never skip it. So a turn worked out
-ahead runs with a tripwire: if it reaches any hook a mod listens to (damage, healing, deaths, loot,
-targeting, speed, friction, jumps, falls, breathing, ladders, path types, a mod block's step, fall,
-bounce or inside, and the rest), the turn is thrown away whole and the mob takes its normal serial
-turn, where the mod is called as usual. A mod that hears damage or deaths sends back just the mobs
-it would hear that tick; the rest stay parallel. A mod that hooks none of these (chat, commands,
-blocks, items, maps) leaves parallel ticking on.
-
-When more than half of a level's parallel turns trip in one pass (a mod hears something nearly
-every mob does, like its speed), the helpers did that work for nothing. The level then stays serial
-for 20 ticks and tries again; each time it trips that much again the wait doubles, up to 1200 ticks
-(a minute). A pass that mostly runs in parallel resets it, and so do `/async config toggle` and
-`reload`. `/async stats` shows the wait.
 
 Items, experience orbs, TNT, projectiles, minecarts, boats and falling blocks tick as before.
 
@@ -67,11 +65,14 @@ As with the mod, a server with `[async]` on is not vanilla's serial tick:
 - A mob in parallel sees the other mobs as the tick found them, not as the mobs before it left them.
 - Pushes it gets from mobs earlier in the tick land after its turn instead of before.
 - Its level-random rolls come from a stream of its own: the same odds, other values.
+- When an earlier mob in the tick writes into it directly (breeding, riding, a fish joining a school, a
+  pufferfish's sting), the write lands after its turn instead of before.
 
-What stays exact: no mob is ever lost or doubled, and nothing it drops or spawns is applied twice. If an
-earlier mob in the tick writes into a mob directly (breeding, riding, a fish joining a school, a
-pufferfish's sting), that mob's parallel turn is thrown away and it takes its serial turn instead. Saves,
-the shutdown save and player data are written between ticks, when no helper thread runs.
+What stays exact: no mob is ever lost or doubled, every mob takes exactly one turn a tick, and nothing it
+drops or spawns is applied twice. Parallel passes are deterministic: the same start gives the same world
+every time (passes that switch between parallel and serial while the timing compares them give another,
+equally valid one). Saves, the shutdown save and player data are written between ticks, when no
+helper thread runs.
 
 ## Commands
 

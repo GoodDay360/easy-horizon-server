@@ -10,11 +10,12 @@
 //! - [`stats`]: what `/async stats` reports.
 //! - [`commands`]: `/async config ...` and `/async stats ...`.
 //!
-//! The rules that keep it safe (see also `mobs`): helpers live only inside one phase of one tick
-//! (`std::thread::scope`), so saves, shutdown and player data writes never meet a turn in
-//! progress; exactly one copy of a mob goes back into the level, and a discarded copy's events are
+//! The rules that keep it safe (see also `mobs`): helpers work only inside one phase of one tick
+//! (the `tick-helper` pool's scope joins every part before the pass goes on), so saves, shutdown
+//! and player data writes never meet a turn in progress; exactly one copy of a mob goes back into the level, and a discarded copy's events are
 //! discarded with it; a helper's panic leaves the original mob untouched.
 mod commands;
+pub(in crate::game) mod choose;
 pub(in crate::game) mod mobs;
 pub(in crate::game) mod stats;
 
@@ -33,6 +34,25 @@ static SETTINGS: RwLock<Option<Arc<AsyncTick>>> = RwLock::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// Whether this process is a dedicated server (Async's thread rule takes one fewer otherwise).
 static DEDICATED: AtomicBool = AtomicBool::new(false);
+
+/// `mob_tick_bench` only (the `mob-tick-bench` feature, never in a server build):
+/// `HORIZON_ASYNC_BENCH=parallel` turns Async on with every pass parallel, `auto` turns it on with
+/// the timed choice (`choose.rs`), anything else leaves it off. Read once, at the first pass.
+#[cfg(feature = "mob-tick-bench")]
+pub(in crate::game) fn bench_setup() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mode = std::env::var("HORIZON_ASYNC_BENCH").unwrap_or_default();
+        if mode == "parallel" || mode == "auto" {
+            DEDICATED.store(true, Ordering::Relaxed);
+            install(AsyncTick {
+                enable: true,
+                ..AsyncTick::default()
+            });
+            choose::force_parallel(mode == "parallel");
+        }
+    });
+}
 
 /// The settings in force (the defaults until `server.toml` was read).
 pub(in crate::game) fn settings() -> Arc<AsyncTick> {

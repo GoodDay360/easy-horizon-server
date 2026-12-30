@@ -13,8 +13,6 @@ use std::time::Duration;
 pub(in crate::game) struct LevelCounts {
     pub mobs: u32,
     pub parallel: u32,
-    /// Turns worked out ahead and thrown away because they asked a mod's hook (the tripwire).
-    pub tripped: u32,
     /// Why the pass stayed serial, if it did.
     pub serial: Option<super::mobs::SerialReason>,
     /// The threads the pass ran its turns on; 0 for a serial pass.

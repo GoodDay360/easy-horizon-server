@@ -29,6 +29,8 @@ pub mod process_job;
 pub mod process_memory;
 #[cfg(target_os = "linux")]
 pub mod profile;
+// easy-horizon: the Async mod's relay (mod calls from helper threads run on the server thread).
+pub mod relay;
 #[cfg(target_os = "linux")]
 pub mod sampler;
 pub mod server_core;

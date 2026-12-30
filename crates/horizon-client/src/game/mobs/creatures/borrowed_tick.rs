@@ -335,7 +335,7 @@ impl Game<'_> {
                 let overworld_clock = self.named_clock_time("minecraft:overworld");
                 if cursor == 0 && !resuming && positions.is_none() {
                     ahead = self.async_mobs_ahead(crate::game::async_tick::mobs::Pass {
-                        mobs: &mobs,
+                        mobs: &mut mobs,
                         snapshot: &snapshot,
                         grid: &grid,
                         index: &index,
@@ -414,6 +414,9 @@ impl Game<'_> {
                         }
                     }
                     let m = &mut mobs[i];
+                    // easy-horizon: a mob Async ticked ahead (in place) is checked where it stood at
+                    // the pass's start, and keeps its turn (game/mobs/async_tick/mobs.rs).
+                    let held_at = ahead.held_at(m.id);
                     let retried = retried_rider.take() == Some(m.id);
                     if blocked.contains(&m.id) {
                         cursor += 1;
@@ -421,7 +424,7 @@ impl Game<'_> {
                         resume_breathing = None;
                         continue;
                     }
-                    if m.removed && !resuming {
+                    if m.removed && !resuming && held_at.is_none() {
                         keep[slot] = false;
                         // Removed before its tick (frog `RemoveKilled`, bucket
                         // capture, conversion): any kill already consumed its
@@ -435,7 +438,8 @@ impl Game<'_> {
                         cursor += 1;
                         continue;
                     }
-                    let (bx, bz) = (m.position.x.floor() as i32, m.position.z.floor() as i32);
+                    let (bx, bz) = held_at
+                        .unwrap_or((m.position.x.floor() as i32, m.position.z.floor() as i32));
                     let each_mob = round.each(&m.kind.id);
                     if each_mob
                         && !resuming
@@ -731,7 +735,7 @@ impl Game<'_> {
                     if !ahead.holds(m.id) {
                         horizon_client::mobs::apply_mob_pushes(m, &mut pushes);
                     }
-                    if !resuming && let Some((id, _)) = mobs[i].last_hurt_mob {
+                    if !resuming && held_at.is_none() && let Some((id, _)) = mobs[i].last_hurt_mob {
                         // LivingEntity.baseTick: lastHurtMob is a live object,
                         // not the selected opponent or the last damage source.
                         // Check the live mob list rather than the tick-start
@@ -753,7 +757,7 @@ impl Game<'_> {
                         }
                     }
                     let m = &mut mobs[i];
-                    if !resuming {
+                    if !resuming && held_at.is_none() {
                         // LivingEntity.aiStep -> EntityEquipment.tick, before movement.
                         super::super::inventory_tick::equipment_inventory_tick(
                             &self.world,
@@ -826,7 +830,7 @@ impl Game<'_> {
                         let writes = &path_writes[processed_writes..];
                         let changes = horizon_client::mobs::collision_changes(&w, writes);
                         horizon_client::mobs::blocks_changed(m, &w, &changes);
-                    } else {
+                    } else if held_at.is_none() {
                         horizon_client::mobs::blocks_changed(m, &w, &path_changes);
                     }
                     let credit_expiring = if resuming {

@@ -1,4 +1,7 @@
 fn main() {
+    // easy-horizon (Async): generated dispatch runs its listeners through `runtime::relay_dispatch`.
+    println!("cargo::rustc-check-cfg=cfg(easy_relay)");
+    println!("cargo::rustc-cfg=easy_relay");
     let root =
         std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../..");
     let out_dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
