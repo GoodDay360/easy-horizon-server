@@ -30,9 +30,8 @@ Steps 2 to 5 run only when the server has no game files yet, and again after `up
 facts archive only fits the programs of its own release). The armv7 build needs glibc 2.35 or newer (Raspberry
 Pi OS bookworm and newer).
 
-On x86-64 Linux, Windows (in Git Bash) and macOS on Apple Silicon there is no server bundle yet, so the script
-uses the Easy Horizon launcher instead: it installs the newest Horizon build, downloads Minecraft's files and
-Mojang's Java, prepares them, and creates and runs the server.
+Other machines (x86-64 Linux, Windows, macOS) aren't supported yet: the script says so and stops. Each one needs
+its own server bundle first (see "Adding a platform" below).
 
 Everything goes into one folder: `.local/easy-server` in a checkout, `horizon-server-data` beside the script
 otherwise, or the folder `HORIZON_SERVER_HOME` names.
@@ -69,10 +68,11 @@ beside `horizon-engine` in the bundle, built by `cargo horizon-mod wasm-std` wit
 
 One workflow, `easy-server.yml`, runs them, and what it runs depends on the push:
 
-- A push to `main`, or a pull request: only `easy_server_bundle.sh armv7 --check`, a cross `cargo check` that
-  catches code which only compiles on 64-bit. No release.
-- A push to `build`: the draft release. The launcher, the server bundle and the facts archive are built and signed
-  together. If the bundle or the facts archive fails, the launcher's release still goes out, without them.
+- A pull request into `build` (main to `build`, before a release): only `easy_server_bundle.sh armv7 --check`,
+  a cross `cargo check` that catches code which only compiles on 64-bit. No release. A push to `main` runs
+  nothing.
+- A push to `build`: the draft release, `server@X.Y.Z`. The server bundle and the facts archive are built and
+  signed together; no draft is made unless both build.
 - Started by hand: the bundle and the facts archive only, kept as run artifacts, with no release.
 
 ## Adding a platform
@@ -84,4 +84,4 @@ Rust-only route:
 2. Add it to the `server` and `check` matrices in `easy-server.yml`, with the runner it builds on.
 3. Uncomment or add its line in the bundle table near the top of `./horizon-server`.
 
-That platform then sets up like armv7, and the launcher route is no longer used for it.
+That platform then sets up like armv7.

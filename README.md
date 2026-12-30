@@ -1,179 +1,97 @@
-<h1 align="center">Easy Horizon</h1>
+# Easy Horizon Server
 
-<p align="center">
-  <b>The Horizon launcher, offline accounts only.</b><br>
-  Play Horizon under an offline name: no Microsoft sign-in.
-</p>
-
-<p align="center">
-  <a href="https://github.com/GoodDay360/easy-horizon/releases/latest"><img src="docs/media/readme/download-button.png" alt="Download Easy Horizon for Windows, macOS and Linux" width="400"></a><br>
-  <sub>Windows: <code>easy-horizon-setup.exe</code> · Linux: <code>easy-horizon-linux-x86_64.AppImage</code> · macOS: <code>easy-horizon-macos-arm64.dmg</code></sub>
-</p>
-
-**Linux, in one command** (installs for your user, adds it to your applications menu, and keeps it
-updated; no sudo):
+A [Horizon](https://gitlab.com/horizon-rust/horizon) server (Minecraft: Java Edition 26.4.1, rewritten in Rust)
+in one command. Vanilla 26.4.1 clients and Horizon clients can join it.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/GoodDay360/easy-horizon/main/install.sh | bash
-```
-
-To remove it: `curl -fsSL https://raw.githubusercontent.com/GoodDay360/easy-horizon/main/install.sh | bash -s -- --uninstall`
-
-> [!IMPORTANT]
-> **Offline accounts only.** Easy Horizon has no Microsoft sign-in: you add an offline name
-> (3–16 letters, digits or `_`) and play as it. Skins, capes, the Wardrobe and the Shop need a
-> Microsoft account, so they aren't here, and online-mode servers won't let an offline name join.
->
-> **The game files download for you.** On first Play, Easy Horizon downloads the Minecraft: Java
-> Edition files it needs (the client jar, libraries and assets) directly from Mojang's public
-> servers and prepares them, with no Microsoft sign-in and no Minecraft install needed. It reads
-> the game version from the installed Horizon build, so newer Minecraft releases work as soon as
-> Horizon supports them.
-
-What Easy Horizon changes from upstream Horizon:
-
-- **Offline names** instead of Microsoft accounts.
-- **Direct game download:** the Minecraft files come straight from Mojang; no existing install or
-  copying from another launcher.
-- **Cloudflare Tunnel:** join servers shared through a Cloudflare Tunnel from a built-in bridge;
-  no cloudflared install, and the bridge stays up after the launcher closes.
-- **Updates itself** from this repository's releases, signed with this project's own key.
-- **Missing libraries and native files:** any library or native linker file the game needs (such
-  as LWJGL and its natives on Windows, macOS and Linux) is downloaded and checked instead of
-  stopping Play.
-- **A server in one command:** `./horizon-server start` sets up a server and runs it (below).
-- **armv7 Linux server build:** a server for 32-bit ARM boards such as a Raspberry Pi on Raspberry
-  Pi OS 32-bit, which sets up without Java.
-
-The game engine and the server are upstream Horizon's. The only change is a small one in
-`horizon-threads` so they build for armv7, where the built-in profiler can't take stack samples.
-
-## Host a server in one command
-
-From a clone of this repository:
-
-```sh
+git clone https://github.com/GoodDay360/easy-horizon-server
+cd easy-horizon-server
 ./horizon-server start
 ```
 
-The first start asks whether you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA),
-downloads what the server needs, sets it up and runs it, with its console in your terminal (Ctrl-C
-stops it and saves). Later starts skip the setup and run at once.
+The first start asks whether you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), downloads what
+the server needs, sets it up and runs it, with its console in your terminal. Ctrl-C stops it and saves the world.
+Later starts skip the setup and run at once.
 
-- **armv7 Linux:** downloads this repository's armv7 server build and facts archive, then
-  Minecraft 26.4.1's client jar and asset index from Mojang. It makes the game files in Rust
-  (`horizon-prepare assemble`) and imports them with `horizon-server import-resources`. No Java is
-  needed on the board.
-- **x86-64 Linux, Windows (in Git Bash) and macOS on Apple Silicon:** uses the Easy Horizon
-  launcher to install Horizon, download and prepare the game files, and create the server.
+This is an unofficial fork of Horizon. It isn't made by or affiliated with the Horizon team, Mojang or Microsoft.
 
-Other commands: `start --background`, `stop`, `status`, `logs`, `cmd say hi`, `update`. First-start
-options include `--player NAME`, `--offline`, `--open`, `--seed` and `--port`. Everything stays in
-`.local/easy-server` in the checkout. Details, and how the release builds the armv7 files:
-[docs/easy-server.md](docs/easy-server.md).
+## Where it runs
 
-Easy Horizon is an unofficial fork, not made by or affiliated with the Horizon team, Mojang or
-Microsoft. Everything below is upstream Horizon's own README.
+| Machine | How it sets up |
+|---|---|
+| armv7 Linux (Raspberry Pi OS 32-bit and similar boards) | This repository's armv7 server build, in Rust only: no Java |
+| x86-64 Linux, Windows, macOS | Not supported yet: the script says so and stops |
 
----
+The armv7 build needs glibc 2.35 or newer (Raspberry Pi OS bookworm and newer), plus `curl`, `tar` and
+`sha256sum`.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
-    <img src="docs/media/readme/title-light.png" alt="Horizon" width="320">
-  </picture>
-</p>
+## What the first start does on armv7
 
-<p align="center">
-  <b>Minecraft 26.4.1, rewritten from scratch in Rust.</b><br>
-  Play on existing worlds and servers.
-</p>
+1. Downloads `easy-horizon-server-linux-armv7.tar.gz` from this repository's latest release and checks it
+   against the release's `SHA256SUMS`. It holds `horizon-server`, `horizon-engine` (the game, built without audio
+   or controllers), `horizon-wasm-std.wasm` (for wasm mods), `horizon-prepare` and `easy-horizon-files`.
+2. Downloads the release's facts archive, `horizon-facts-26.4.1.zip`, checked the same way. It holds tables
+   computed from Minecraft (block states, collision shapes, models, world generation data), not Mojang's code,
+   assets or jars.
+3. Downloads Minecraft 26.4.1's client jar and asset index from Mojang, each checked against the SHA-1 that
+   `research-lock.json` pins.
+4. Makes the game files from them with `horizon-prepare assemble`.
+5. Checks the files and puts them in place with `horizon-server import-resources`.
+6. Writes `server.toml` and starts the server.
 
-<p align="center">
-  <a href="https://playhorizon.dev/download"><img src="docs/media/readme/download-button.png" alt="Download the Horizon launcher for Windows, macOS and Linux" width="400"></a><br>
-  <sub>You need your own copy of Minecraft: Java Edition. Download Horizon only from playhorizon.dev or this repository's <a href="https://github.com/horizon-rust/horizon/releases">Releases</a>. Other sources are not Horizon. See <a href="docs/security.md#official-download-sources">official download sources</a>.</sub>
-</p>
+Steps 2 to 5 run only when the server has no game files yet, and again after `update`.
 
-<p align="center">
-  <a href="https://playhorizon.dev/docs/install"><b>Install guide</b></a> ·
-  <a href="https://playhorizon.dev/docs/"><b>Docs</b></a> ·
-  <a href="https://playhorizon.dev/mods"><b>Mods</b></a> ·
-  <a href="#official-smp"><b>SMP</b></a> ·
-  <a href="https://discord.gg/playhorizon"><b>Discord</b></a>
-</p>
+## Commands
 
-<p align="center">
-  <img src="docs/media/readme/hero-lookout.webp" alt="A player's view from a wooden lookout over a village: a friend in diamond armour sneaks at the edge while a creeper flashes white behind her, another friend rides a horse between the houses below, and forest, snowy peaks and the sea run to the horizon" width="100%">
-</p>
+| Command | What it does |
+|---|---|
+| `./horizon-server start` | Sets up what is missing, then runs the server with its console |
+| `./horizon-server start --background` | The same, in the background |
+| `./horizon-server setup` | Sets up without starting |
+| `./horizon-server stop`, `status`, `logs`, `restart`, `backup` | The server's own commands |
+| `./horizon-server whitelist`, `op`, `deop`, `ban`, `pardon` | Manage players |
+| `./horizon-server cmd say hi` | A console command for the running server |
+| `./horizon-server update` | Newer programs and game files (stop the server first) |
 
-<p align="center">
-  <img src="docs/media/readme/signs.webp" alt="Three wooden signs: 3.5x faster start than modded Java, 38 percent more FPS than Java with Sodium, and a mod API to port your mods to Rust" width="100%">
-</p>
+Options for the first start:
 
-<p align="center">
-  <sub>*<a href="benchmarks/perf/windows-9800x3d-5080-2026-10-29.md">October 2026 benchmark</a> of Horizon v0.2.97 against Java Edition 26.3 with Sodium, Lithium, FerriteCore and ImmediatelyFast on a Ryzen 7 9800X3D with an RTX 5080. More computers on the <a href="https://playhorizon.dev/benchmarks">benchmarks page</a>.</sub>
-</p>
+| Option | Meaning |
+|---|---|
+| `--name NAME` | The server's name (default: My server) |
+| `--player NAME` | Who may join; repeat it for more players. The first one is an operator |
+| `--offline` | Don't check Minecraft accounts: anyone can join under any name |
+| `--open` | No whitelist |
+| `--seed SEED` | The new world's seed |
+| `--port N` | The port (default 25565); works on any start |
+| `--accept-eula` | Agree to the Minecraft EULA without being asked (or set `HORIZON_EULA=true`) |
 
-<h2 align="center">Official SMP</h2>
+An offline server (`--offline`) lets anyone in under any name: keep it on your own network or a tailnet, or share
+the address only with people you trust.
 
-<p align="center">
-  Our community survival server at <code>play.playhorizon.dev</code> runs on Horizon's own Rust server.<br>
-  Everyone is welcome with Horizon or any 26.3+ client.
-</p>
+Everything the server keeps goes into `.local/easy-server` in the clone: the programs, the world, the settings and
+the game files. Set `HORIZON_SERVER_HOME` to use another folder.
 
-<h2 align="center">What you get</h2>
+## Releases
 
-- **Vanilla Minecraft:** survival, creative and hardcore in every dimension, with the same terrain, mobs, villagers and redstone. Your saves open as they are.
-- **Multiplayer:** play on vanilla and Horizon servers or over LAN, or share your world with friends by invite code. You can [host a server](https://playhorizon.dev/docs/hosting) too.
-- **Mods:** Horizon's own mod system, with mods like zoom and a minimap, and shader packs. Browse the [catalogue](https://playhorizon.dev/mods) or [make a mod](https://playhorizon.dev/docs/make-a-mod).
-- **Beyond vanilla:** terrain up to 1,024 chunks away, HDR, controller support, graphics presets and dynamic lights.
-- **Dedicated server:** Server software for high performance, low memory usage, and near instant startup. See [the server benchmark](docs/performance/server-benchmarks.md).
+One workflow, [`easy-server.yml`](.github/workflows/easy-server.yml), builds everything:
 
-<h2 align="center">What you need</h2>
+- A pull request into `build` checks that the server still compiles for armv7.
+- A push to `build` makes a draft release, `server@X.Y.Z`, with the armv7 server build and the facts archive,
+  signed with this project's key (`SHA256SUMS` and `SHA256SUMS.sig`). No draft is made unless both build.
+  Publish the draft on GitHub, and `./horizon-server` downloads from it.
+- Started by hand, it builds the same files as run artifacts, with no release.
 
-- **Your own copy of Minecraft: Java Edition.** Horizon ships no Minecraft files. Sign in with a Microsoft account that owns Java Edition. The launcher can reuse a 26.4.1 installation or download the files it needs from Mojang.
-- **Windows, macOS or Linux:** Windows on x64 or ARM64, macOS 12 or later, Linux on x86-64.
+A push to `main` runs nothing.
 
-<h2 align="center">Made by the Horizon Team</h2>
+The facts archive is built in CI with Java, from Minecraft files it downloads into a temporary folder; those
+files are never published. The server's own copy of Mojang's files comes from Mojang, on the machine that runs it.
 
-<table align="center">
-  <tr>
-    <td align="center" width="140"><a href="https://github.com/kacpherek"><img src="https://github.com/kacpherek.png?size=160" width="80" alt="Kacper"><br><b>Kacper</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/Online5277"><img src="https://github.com/Online5277.png?size=160" width="80" alt="Cosmic"><br><b>Cosmic</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/levzzz5154"><img src="https://github.com/levzzz5154.png?size=160" width="80" alt="levzzz"><br><b>levzzz</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/rdbtCVS"><img src="https://github.com/rdbtCVS.png?size=160" width="80" alt="rdbt"><br><b>rdbt</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/dezer-x"><img src="https://github.com/dezer-x.png?size=160" width="80" alt="Anthony S"><br><b>Anthony S</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/NikitaMGrimm"><img src="https://github.com/NikitaMGrimm.png?size=160" width="80" alt="Nikita"><br><b>Nikita</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/ludovic111"><img src="https://github.com/ludovic111.png?size=160" width="80" alt="Ludovic Marie"><br><b>Ludovic Marie</b></a><br><sub>Founder</sub></td>
-  </tr>
-</table>
+## More
 
-<p align="center">
-  <sub>and everyone who has contributed</sub><br><br>
-  <a href="https://github.com/horizon-rust/horizon/graphs/contributors">Everyone who has contributed to Horizon</a>
-</p>
+- [docs/easy-server.md](docs/easy-server.md): the setup in detail, the wasm std member, and how to add a platform
+  (x86-64 Linux and Windows are one entry each, ready to turn on).
+- [docs/hosting.md](docs/hosting.md): upstream Horizon's guide to `horizon-server` itself: `server.toml`, the
+  console, backups, the web panel.
 
-<p align="center">
-  <sub>Sponsored by</sub><br><br>
-  <a href="https://blacksmith.sh"><img src="docs/media/readme/blacksmith.png" alt="CI powered by Blacksmith" width="280" align="middle"></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://coderabbit.link/horizon">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/coderabbit-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="docs/media/readme/coderabbit-light.png">
-      <img src="docs/media/readme/coderabbit-light.png" alt="Code reviews by CodeRabbit" width="260" align="middle">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <a href="docs/native-client.md#run-from-a-checkout"><b>Build guide</b></a> ·
-  <a href="docs/README.md"><b>Developer docs</b></a> ·
-  <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
-  <a href="GOVERNANCE.md"><b>Governance</b></a> ·
-  <a href="https://opencollective.com/horizonrust"><b>Sponsor</b></a>
-</p>
-
-<sub>Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), for the project's original work. Code merged before the move from MIT stays available under the [MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences, see the [notices](THIRD_PARTY_NOTICES.md). Founded by [Ludovic Marie](https://lu4ovic.com) and built by the Horizon Team and [its contributors](https://github.com/horizon-rust/horizon/graphs/contributors) (GitLab period: [credits](docs/gitlab-period-credits.md)). You can support it on [Open Collective](https://opencollective.com/horizonrust) (fiscally hosted by [Open Source Collective](https://opencollective.com/opensource)), where every income and expense is public.</sub>
-
-<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and Microsoft under the [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
+The code is Horizon's, under the [GNU LGPL 3.0 or later](LICENSE), with the additions listed in
+[docs/easy-server.md](docs/easy-server.md). Minecraft is a trademark of Mojang Synergies AB.

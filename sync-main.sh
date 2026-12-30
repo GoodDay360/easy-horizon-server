@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # easy-horizon: sync GitHub `main`. mirror GitLab `main` to the `upstream` branch, then rebuild `main` as
 # upstream + the easy-horizon overlay:
-#   files/     our own files, copied in whole (upstream has none of them: they never conflict)
+#   files/     our own files, copied in whole (README.md replaces upstream's; upstream has none of the others)
 #   patches/   the small hooks in upstream's files, one patch per file at its path
 #              (patches/launcher/src/backend.rs.patch), so a conflict names its file
 #   .github/workflows/easy-*.yml, sync-main.sh, make-signing-key.sh, easy-test.sh, tests-skipped.txt,
