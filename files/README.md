@@ -20,7 +20,7 @@ This is an unofficial fork of Horizon. It isn't made by or affiliated with the H
 | Machine | How it sets up |
 |---|---|
 | armv7 Linux (Raspberry Pi OS 32-bit and similar boards) | This repository's armv7 server build, in Rust only: no Java |
-| x86-64 Linux, Windows, macOS | Not supported yet: the script says so and stops |
+| arm64 Linux (64-bit Raspberry Pi OS), x86-64 Linux, Windows, macOS | Not supported yet: the script says so and stops |
 
 The armv7 build needs glibc 2.35 or newer (Raspberry Pi OS bookworm and newer), plus `curl`, `tar` and
 `sha256sum`.
@@ -68,8 +68,104 @@ Options for the first start:
 An offline server (`--offline`) lets anyone in under any name: keep it on your own network or a tailnet, or share
 the address only with people you trust.
 
-Everything the server keeps goes into `.local/easy-server` in the clone: the programs, the world, the settings and
-the game files. Set `HORIZON_SERVER_HOME` to use another folder.
+## Where everything is kept
+
+Everything goes into one data folder: `.local/easy-server` when you run the script from a clone,
+`horizon-server-data` beside the script when you copied the script alone, or the folder `HORIZON_SERVER_HOME`
+names.
+
+```text
+<data folder>/
+  bin/                 horizon-server, horizon-engine, horizon-prepare, easy-horizon-files, horizon-wasm-std.wasm
+  cache/               the downloads: the facts archive and Mojang's client jar and assets
+  servers/My server/   one server (its name is --name):
+    server.toml        the settings you edit
+    server.properties  written from server.toml before every start: don't edit it
+    world/             the world
+    resources/         the game files made on the first start
+    logs/latest.log    the log
+    backups/           automatic and manual backups
+    whitelist.json, ops.json, banned-players.json, ...   vanilla's player lists
+```
+
+To move the server to another machine, copy the whole data folder. To start from scratch, delete
+`servers/<name>/` (the world goes with it).
+
+## Settings: `server.toml`
+
+The first start writes `server.toml` from the start options (`--name`, `--player`, `--offline`, `--open`,
+`--seed`, `--port`). After that, `server.toml` is the one file to change; the start options have no effect any
+more, except `--port`, which updates it on every start. Before every start the server writes vanilla's
+`server.properties` from it, so edit `server.toml`, never `server.properties`.
+
+Changes apply when the server starts again: `./horizon-server restart`, or stop and start it. `[async]` is the
+exception: `/async config ...` changes it while the server runs and writes it back into the file.
+
+| Section | What it holds |
+|---|---|
+| `[server]` | `port`, `motd`, `max_players`, `online_mode`, `whitelist`, `view_distance`, `simulation_distance`, `bind` |
+| `[world]` | The world folder's `name`, `seed`, `game_mode`, `difficulty`, `hardcore`, `level_type` |
+| `[properties]` | Any other `server.properties` key, spelled as vanilla spells it (`spawn-protection = 16`, RCON) |
+| `[engine]` | `restart_on_crash`, `low_memory`, and the paths of the game program and its files (leave them empty) |
+| `[backups]` | Where backups go, how often (`every = "6h"`), how many are kept |
+| `[panel]` | The built-in web panel's address, `127.0.0.1:8130` (this computer only); `""` turns it off |
+| `[api]` | The control API that `stop`, `status` and `cmd` talk to; on `127.0.0.1` by default |
+| `[async]` | Parallel mob ticking, off by default ([docs/easy-async.md](docs/easy-async.md)) |
+
+The file the first start writes lists every key with a comment, and the optional sections (`[async]`,
+`[regions]`, `[anticheat]` and the rest) as commented-out examples. Every key is described in
+[docs/hosting.md](docs/hosting.md) (section 4) and [docs/api/server-reference.md](docs/api/server-reference.md).
+`horizon-server` checks the file when it starts and refuses one with an unknown key or a bad value, naming it.
+
+## Running it from a panel or a service
+
+What a process manager, a hosting panel or a container needs to know:
+
+| | |
+|---|---|
+| Start command | `./horizon-server start --accept-eula --port <port>`, run in the clone (or beside the script). It stays in the foreground |
+| Data folder | `HORIZON_SERVER_HOME=<folder>`; point it at the panel's persistent storage |
+| Console | Each line on stdin is a console command (`say hi`, `op Alex`, `list`). The log goes to stdout and `logs/latest.log`. With no stdin (a service, a detached container), the server just runs |
+| Ready line | `Done (1.234s)! For help, type "help"`: match `)! For help, type ` |
+| Stop | Send `stop` on stdin (what panels do). `horizon-server` also stops cleanly on SIGTERM, SIGINT (Ctrl-C) or SIGHUP, and each one saves the world first. The script runs it in a subshell, so the signal must reach it: systemd and Ctrl-C send it to every process, while a container whose PID 1 is the script needs `docker run --init` or the `stop` command. Give a big world a minute to save before a hard kill; SIGKILL doesn't save |
+| Port | 25565 TCP by default. `--port` sets it on every start, so a panel's port allocation always wins |
+| EULA | `--accept-eula`, or `HORIZON_EULA=true`. Without either and no terminal to ask, the first start stops and says why |
+| First start | Needs internet, `bash`, `curl`, `tar` and `sha256sum`. It downloads the latest **published** release of this repository (a draft doesn't count), then Mojang's client jar, and makes the game files. Later starts skip all of it |
+| Updates | Stop the server, run `./horizon-server update`, start it again |
+| Crashes | The supervisor (`horizon-server`) restarts the game by itself (`[engine] restart_on_crash`) |
+
+**Pterodactyl, Pelican, AMP.** These run on 64-bit machines (x86-64, and arm64 for some), and this project
+builds armv7 only for now, so they can't run it yet. The script also refuses an arm64 system, a Raspberry Pi
+on 64-bit Raspberry Pi OS included, until there is an arm64 build. An x86-64 or arm64 build is one entry in the build
+scripts ([docs/easy-server.md](docs/easy-server.md), "Adding a platform"). Once one exists, an egg needs only the
+table above: the start command with `{{SERVER_PORT}}`, the stop command `stop`, the ready text `)! For help, type `,
+and `HORIZON_SERVER_HOME=/home/container` with `HORIZON_EULA` as a variable. Upstream Horizon's own egg
+(`packaging/server/pterodactyl-egg.json`) installs upstream's x86-64 release, not this one.
+
+**systemd**, on the Raspberry Pi itself. Save this as `/etc/systemd/system/horizon.service`, with your user and
+the clone's path:
+
+```ini
+[Unit]
+Description=Easy Horizon Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/easy-horizon-server
+Environment=HORIZON_EULA=true
+ExecStart=/home/pi/easy-horizon-server/horizon-server start
+# SIGTERM stops the server cleanly; saving a big world takes a moment.
+TimeoutStopSec=120
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then `sudo systemctl enable --now horizon`. `journalctl -u horizon -f` shows the log, and
+`./horizon-server cmd say hi` sends a console command to it.
 
 ## Parallel mob ticking (Async)
 
