@@ -355,7 +355,10 @@ impl Game<'_> {
                         nearest: &nearest,
                         level_id,
                         overworld_clock,
-                        hooks_quiet: !round.listening() && !round.sections(),
+                        sections_quiet: !round.sections(),
+                        type_hooked: &mut |kind| {
+                            round.each(&kind.id) || template_ticks.hears(kind)
+                        },
                         doses_due: doses.has_due(),
                     });
                 }

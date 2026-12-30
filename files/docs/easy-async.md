@@ -34,11 +34,16 @@ half a millisecond, measured as it runs) stays serial.
 
 These always keep the serial tick:
 
-- every mob while any native mod is loaded (mod hooks only run on the server thread)
+- the mob types a mod hooks the ticks of, and mobs with a mod's potion effect (Async keeps modded
+  entities on the main thread too); the other types stay parallel
 - riders, vehicles and mounts a player controls
 - foxes, shulkers and mannequins
 - the types on `synchronized_entities`, and mod types not on `compatible_entities`
 - a pass in which a lingering potion cloud doses mobs between their turns
+- every mob, while a mod listens to a hook that any mob's turn can call: damage, targeting,
+  movement over blocks, pathfinding, breathing, death and the like. Mod code only runs on the server
+  thread, and a parallel turn must never skip it. A mod that hooks none of these (chat, commands,
+  blocks, items, maps) leaves parallel ticking on.
 
 Items, experience orbs, TNT, projectiles, minecarts, boats and falling blocks tick as before.
 

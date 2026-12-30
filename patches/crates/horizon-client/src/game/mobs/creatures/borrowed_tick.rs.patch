@@ -1,5 +1,5 @@
 diff --git a/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs b/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs
-index 30f4f07db6..7228a07b96 100644
+index 30f4f07db6..ed5320c65d 100644
 --- a/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs
 +++ b/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs
 @@ -219,6 +219,8 @@ impl Game<'_> {
@@ -11,7 +11,7 @@ index 30f4f07db6..7228a07b96 100644
          loop {
              let mut pause: Option<TickPause> = None;
              let mut retry_rider = None;
-@@ -331,6 +333,32 @@ impl Game<'_> {
+@@ -331,6 +333,35 @@ impl Game<'_> {
                  let mut cached_moon: Vec<(u16, Option<f32>)> = Vec::new();
                  // The clock every difficulty of this borrow of the level reads.
                  let overworld_clock = self.named_clock_time("minecraft:overworld");
@@ -37,14 +37,17 @@ index 30f4f07db6..7228a07b96 100644
 +                        nearest: &nearest,
 +                        level_id,
 +                        overworld_clock,
-+                        hooks_quiet: !round.listening() && !round.sections(),
++                        sections_quiet: !round.sections(),
++                        type_hooked: &mut |kind| {
++                            round.each(&kind.id) || template_ticks.hears(kind)
++                        },
 +                        doses_due: doses.has_due(),
 +                    });
 +                }
                  while cursor < original_len {
                      let slot = cursor;
                      horizon_client::mobs::load_ahead(&mobs, &snapshot, slot);
-@@ -636,12 +664,15 @@ impl Game<'_> {
+@@ -636,12 +667,15 @@ impl Game<'_> {
                          cached_difficulty = None;
                          let peaceful = self.world.health_rules.difficulty
                              == horizon_world::food::Difficulty::Peaceful;
@@ -66,7 +69,7 @@ index 30f4f07db6..7228a07b96 100644
                              keep[slot] = true;
                          } else {
                              keep[slot] = false;
-@@ -693,7 +724,10 @@ impl Game<'_> {
+@@ -693,7 +727,10 @@ impl Game<'_> {
                              difficulty
                          }
                      };
@@ -78,7 +81,7 @@ index 30f4f07db6..7228a07b96 100644
                      if !resuming && let Some((id, _)) = mobs[i].last_hurt_mob {
                          // LivingEntity.baseTick: lastHurtMob is a live object,
                          // not the selected opponent or the last damage source.
-@@ -816,6 +850,8 @@ impl Game<'_> {
+@@ -816,6 +853,8 @@ impl Game<'_> {
                      } else {
                          super::super::tick_profile::start_mob(&mobs[i].kind, pos)
                      };
@@ -87,7 +90,7 @@ index 30f4f07db6..7228a07b96 100644
                      let run_tick = || {
                          if resuming {
                              resuming = false;
-@@ -851,8 +887,12 @@ impl Game<'_> {
+@@ -851,8 +890,12 @@ impl Game<'_> {
                              )
                          }
                      };
@@ -102,7 +105,7 @@ index 30f4f07db6..7228a07b96 100644
                              Ok(progress) => progress,
                              Err(payload) => {
                                  mobs[i].despawn = mod_api::Despawn::default();
-@@ -1053,6 +1093,8 @@ impl Game<'_> {
+@@ -1053,6 +1096,8 @@ impl Game<'_> {
                      snapshot[slot].alive &= kept;
                      snapshot[slot].removed |= !kept;
                      grid.update(slot, snapshot[slot].bounds);
@@ -111,7 +114,7 @@ index 30f4f07db6..7228a07b96 100644
                      horizon_client::mobs::apply_brain_events(
                          &mut mobs,
                          &mut level,
-@@ -1084,6 +1126,8 @@ impl Game<'_> {
+@@ -1084,6 +1129,8 @@ impl Game<'_> {
              // No MobWorld, DamageLevel or navigation loan crosses this boundary.
              // The callback sees the real owning rows and level RNG/attachments,
              // and its writes are the state the continuation will resume from.

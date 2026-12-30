@@ -26,10 +26,13 @@
 //!   what the pass lends them and write only their own copies, and they are joined before it
 //!   returns. No lock is held while they run, so no wait can close a cycle.
 //!
-//! Kept serial: native mods loaded (their hooks run only on the server thread), any per-entity
-//! hook round, a lingering cloud's doses this pass, test seeds, riders and vehicles, a player's
-//! mount, foxes (their meal needs the game), shulkers and mannequins (Async's list and Horizon's
-//! static path), the synchronized types and mod types not on the compatible list.
+//! Kept serial, as Async keeps modded entities on the main thread: the types a mod hooks the ticks
+//! of ([`Pass::type_hooked`]), mobs carrying a content mod's effect, the synchronized types and
+//! mod types not on the compatible list, riders and vehicles, a player's mount, foxes (their meal
+//! needs the game), shulkers and mannequins. The whole pass is serial while a mod listens to a
+//! hook every turn can call ([`EVERY_TURN_HOOKS`]: mod hooks run only on the server thread, and a
+//! turn ahead must never skip one), watches entity sections, during a lingering cloud's doses,
+//! and under test seeds. Mods that hook none of these leave the parallel ticking on.
 use super::super::Game;
 use super::stats::{self, LevelCounts};
 use horizon_client::fast_hash::{FxHashMap, FxHashSet};
@@ -90,6 +93,91 @@ fn immediate_targets(event: &MobEvent, out: &mut Vec<u32>) {
     }
 }
 
+/// The mod hooks any mob's turn can call, whatever its type: upstream's own list of the hooks a
+/// turn calls (`horizon-mod-api-gen`'s `MOB_TURN` and `MOB_TURN_QUEUED`), with the ones the loop
+/// asks around a turn (despawn, sleeping, the damage table's) and the ones the game's view of a
+/// mob only carries when they are listened (`world_view.rs`: taming, breaking blocks, babies,
+/// effect ticks). A turn ahead runs without the game's hooks, so while a mod listens to any of
+/// these, the whole pass ticks serially: a parallel turn never skips a mod's code.
+const EVERY_TURN_HOOKS: &[mod_api::HookId] = &[
+    // `MOB_TURN`.
+    mod_api::HookId::LivingChangeTarget,
+    mod_api::HookId::LivingHeal,
+    mod_api::HookId::LivingDeathMessage,
+    mod_api::HookId::LivingBreathe,
+    mod_api::HookId::LivingDrown,
+    mod_api::HookId::LivingFall,
+    mod_api::HookId::LivingIncomingDamage,
+    mod_api::HookId::LivingDamagePre,
+    mod_api::HookId::LivingKnockback,
+    mod_api::HookId::FarmlandTrample,
+    mod_api::HookId::BlockStepOn,
+    mod_api::HookId::StepOn,
+    mod_api::HookId::FallOn,
+    mod_api::HookId::BounceOn,
+    mod_api::HookId::EntityInside,
+    mod_api::HookId::Friction,
+    mod_api::HookId::BlockSpeedFactor,
+    mod_api::HookId::BlockJumpFactor,
+    mod_api::HookId::IsLadder,
+    mod_api::HookId::MakesOpenTrapdoorAboveClimbable,
+    mod_api::HookId::LivingSpeed,
+    mod_api::HookId::LivingJumpPower,
+    mod_api::HookId::LivingFlyingSpeed,
+    mod_api::HookId::FluidFlow,
+    mod_api::HookId::SoundType,
+    mod_api::HookId::EnderEntityTeleport,
+    mod_api::HookId::BlockPathType,
+    mod_api::HookId::AdjacentBlockPathType,
+    mod_api::HookId::LivingVisibility,
+    mod_api::HookId::EndermanAnger,
+    mod_api::HookId::CanEntityDestroy,
+    mod_api::HookId::EntityMobGriefing,
+    // `MOB_TURN_QUEUED`.
+    mod_api::HookId::LivingJump,
+    mod_api::HookId::LivingJumpVelocity,
+    mod_api::HookId::LivingDamagePost,
+    // Around the turn, in the loop and the damage table (`native_hooks::shared::DAMAGE_HOOKS`).
+    mod_api::HookId::MobDespawn,
+    mod_api::HookId::CanContinueSleeping,
+    mod_api::HookId::EntityInvulnerabilityCheck,
+    mod_api::HookId::LivingUseTotem,
+    mod_api::HookId::LivingDeathProtection,
+    mod_api::HookId::LivingShieldBlock,
+    mod_api::HookId::LivingDeath,
+    mod_api::HookId::MobDied,
+    mod_api::HookId::LootDrops,
+    // What the game's view carries only when listened (`world_view.rs`).
+    mod_api::HookId::AnimalTame,
+    mod_api::HookId::LivingDestroyBlock,
+    mod_api::HookId::BabyEntitySpawn,
+    mod_api::HookId::ApplyEffectTick,
+];
+
+/// The block hooks a turn asks through a mod's scoped registration (`world_view.rs`).
+const EVERY_TURN_SCOPED_HOOKS: &[mod_api::HookId] = &[
+    mod_api::HookId::CanEntityDestroy,
+    mod_api::HookId::BlockPathType,
+    mod_api::HookId::AdjacentBlockPathType,
+    mod_api::HookId::IsLadder,
+];
+
+/// Whether an installed mod listens to a hook any mob's turn can call, or gives entities parts
+/// (`goal_host`): then the pass ticks serially. A mod that hooks none of them (chat, commands,
+/// blocks, items) leaves parallel ticking on.
+fn mods_hook_every_turn() -> bool {
+    if mod_api::__private::mods().is_empty() {
+        return false;
+    }
+    EVERY_TURN_HOOKS
+        .iter()
+        .any(|&hook| mod_api::__private::listened(hook))
+        || EVERY_TURN_SCOPED_HOOKS
+            .iter()
+            .any(|&hook| mod_api::__private::has_scoped_hook(hook))
+        || mod_api::__private::has_entity_parts()
+}
+
 /// What the pass lends the turns ahead: the loop's tick-start view and its choices.
 pub(in crate::game) struct Pass<'p, 'w> {
     pub mobs: &'p JoinList<Mob>,
@@ -113,8 +201,13 @@ pub(in crate::game) struct Pass<'p, 'w> {
     pub nearest: &'p super::super::natural_spawning::NearestPlayers<'p>,
     pub level_id: &'static str,
     pub overworld_clock: i64,
-    /// No per-entity hook round (`TickRound::listening`/`sections`) this pass.
-    pub hooks_quiet: bool,
+    /// No mod watches entity sections this pass (`TickRound::sections`): the loop then yields to
+    /// the game after a mob moves, which a turn ahead can't.
+    pub sections_quiet: bool,
+    /// Whether a mod hooks this type's own ticks: `EntityTickEvent` for the type
+    /// (`TickRound::each`) or a template's `general_entity_tick`. Such a type ticks serially,
+    /// as Async keeps modded entities on the main thread; the other types stay parallel.
+    pub type_hooked: &'p mut dyn FnMut(&std::sync::Arc<horizon_client::mobs::MobType>) -> bool,
     /// A lingering cloud doses mobs between their turns this pass.
     pub doses_due: bool,
 }
@@ -544,7 +637,7 @@ fn hookless<'w>(base: &MobWorld<'w>) -> impl Fn() -> MobWorld<'w> + Sync + use<'
 impl Game<'_> {
     /// The pass's turns ahead (module docs). Returns an empty [`Ahead`] when Async is off or the
     /// pass has nothing worth sharing; the loop then runs exactly as upstream's.
-    pub(in crate::game) fn async_mobs_ahead(&self, pass: Pass<'_, '_>) -> Ahead {
+    pub(in crate::game) fn async_mobs_ahead(&self, mut pass: Pass<'_, '_>) -> Ahead {
         // `/async stats` counts server ticks by the game time the passes see.
         let tick = pass.base.game_time as u64;
         if LAST_TICK.swap(tick, Ordering::Relaxed) != tick {
@@ -567,9 +660,9 @@ impl Game<'_> {
         ahead.counts = counts;
         let threads = super::threads();
         if threads < 2
-            || !pass.hooks_quiet
+            || !pass.sections_quiet
             || pass.doses_due
-            || !mod_api::__private::mods().is_empty()
+            || mods_hook_every_turn()
             || horizon_client::random_source::repeating_per_thread()
         {
             return ahead;
@@ -579,7 +672,7 @@ impl Game<'_> {
         } else {
             None
         };
-        let jobs = self.ahead_jobs(&pass, &settings);
+        let jobs = self.ahead_jobs(&mut pass, &settings);
         let turns = jobs.iter().filter(|j| j.work == Work::Turn).count();
         // Despawn checks are cheap: they share out only along with the turns.
         if turns < 2 || turns as f64 * nanos_per_turn() < MIN_PARALLEL_NANOS {
@@ -603,7 +696,7 @@ impl Game<'_> {
     /// The mobs whose turn may run ahead, with what the loop would give each turn.
     fn ahead_jobs(
         &self,
-        pass: &Pass<'_, '_>,
+        pass: &mut Pass<'_, '_>,
         settings: &horizon_server_files::async_tick::AsyncTick,
     ) -> Vec<Job> {
         let base = pass.base;
@@ -624,6 +717,13 @@ impl Game<'_> {
                 )
                 || horizon_client::mobs::equine::controlled(m)
                 || super::ticks_serially(settings, &m.kind.id)
+                // A content mod's effect ticks through the mods, on the server thread only.
+                || m
+                    .extra
+                    .effects
+                    .iter()
+                    .any(|e| horizon_client_core::potions::is_mod_effect(e.id))
+                || (pass.type_hooked)(&m.kind)
             {
                 continue;
             }
