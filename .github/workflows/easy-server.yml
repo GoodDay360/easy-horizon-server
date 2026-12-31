@@ -2,27 +2,34 @@ name: easy-server
 
 # easy-horizon's server builds, in one workflow. What runs depends on the event:
 #
-# - A pull request into `build` (e.g. main -> build, before a release): `check` only. It checks that
-#   the server still compiles for every server bundle platform (armv7 for now:
-#   tools/ci/easy_server_bundle.sh --check, a cross `cargo check` that finds code which only compiles
-#   on 64-bit). No release. Pushes to `main` run nothing.
-# - Push or merge into `build`: a DRAFT release, `server@X.Y.Z`. It builds the server bundles
+# - A pull request into `build` or a `build/<Minecraft version>` branch (e.g. main -> build, before a
+#   release): `check` and `script` only. `check` checks that the server still compiles for every server
+#   bundle platform (armv7 for now: tools/ci/easy_server_bundle.sh --check, a cross `cargo check` that
+#   finds code which only compiles on 64-bit); `script` runs shellcheck and tools/ci/easy_server_test.sh
+#   on ./easy-server. No release. Pushes to `main` run nothing.
+# - Push or merge into `build` (or `build/<Minecraft version>`, to patch an older version): a DRAFT
+#   release, `server@<Minecraft version>-p<patch>`. It builds the server bundles
 #   (tools/ci/easy_server_bundle.sh) and the facts archive a bundle's first start makes the game files
 #   from (tools/ci/easy_facts.sh), signs them (SHA256SUMS + SHA256SUMS.sig with the
 #   RELEASE_SIGNING_KEY secret, whose public key is in crates/horizon-release-sign/easy-release-keys.txt)
 #   and puts them, plus the project's knowledge graph (graph.json.gz from `graphify update .`), on the
 #   draft. No draft is made unless every bundle and the facts archive built. Publish the draft by hand
-#   on GitHub; ./horizon-server downloads from the latest published release.
+#   on GitHub; ./easy-server downloads the newest published release for its Minecraft version.
 # - Run by hand (Actions, easy-server, Run workflow): the server bundles and the facts archive only,
 #   kept as the run's artifacts, to try them without a release.
 #
-# The draft's version: while the newest server release is still a draft, that one (a later push
-# replaces its files); otherwise the next patch version after the newest published one.
+# The draft's tag: server@<V>-p<N>, where V is the Minecraft version this commit is for (research-lock.json,
+# minecraft.version) and N our patch number for V. While the newest release for V is still a draft, that one
+# (a later push replaces its files); otherwise the next N after the newest published one, starting at p1.
+# Each Minecraft version counts on its own, so 26.4.1 can get server@26.4.1-p4 after server@27.0.0-p1 exists:
+# push the fix to a build/26.4.1 branch made from the last 26.4.1 release's tag. The first releases,
+# server@1.0.0 to server@1.0.2, were all for 26.4.1 and are not counted here (./easy-server ranks them below
+# server@26.4.1-p1).
 on:
   push:
-    branches: [build]
+    branches: [build, 'build/**']
   pull_request:
-    branches: [build]
+    branches: [build, 'build/**']
   workflow_dispatch:
 
 permissions:
@@ -48,14 +55,37 @@ jobs:
       - run: bash tools/ci/easy_server_bundle.sh ${{ matrix.name }} --check
         shell: bash
 
+  script:
+    # ./easy-server itself: shellcheck, and its tests against a release mirror made in the job (no downloads).
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            easy-server
+            tools/ci/easy_server_test.sh
+          sparse-checkout-cone-mode: false
+      - run: |
+          command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+          shellcheck easy-server tools/ci/easy_server_test.sh
+          bash tools/ci/easy_server_test.sh
+
   version:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/build'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/build' || startsWith(github.ref, 'refs/heads/build/'))
     permissions:
       contents: write
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.v.outputs.tag }}
+      minecraft: ${{ steps.v.outputs.minecraft }}
+      patch: ${{ steps.v.outputs.patch }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: research-lock.json
+          sparse-checkout-cone-mode: false
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,32 +93,41 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, re, subprocess
           repo = os.environ["GITHUB_REPOSITORY"]
+          # The Minecraft version this commit is built for, as easy_facts.sh and easy-horizon-files read it.
+          mc = json.load(open("research-lock.json"))["minecraft"]["version"]
+          if not re.fullmatch(r"[0-9][0-9A-Za-z._-]*", mc):
+              raise SystemExit(f"research-lock.json: {mc!r} can't be part of a tag")
+          pattern = re.compile(r"server@" + re.escape(mc) + r"-p(\d+)")
           out = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/releases?per_page=100",
                                 "--jq", ".[] | {tag_name, draft}"],
                                capture_output=True, text=True, check=True).stdout
           releases = [json.loads(line) for line in out.splitlines() if line.strip()]
-          seen = {}  # version -> published?
+          seen = {}  # patch number -> published (or a tag without a release, which is never reused)?
           for r in releases:
-              m = re.fullmatch(r"server@(\d+)\.(\d+)\.(\d+)", r["tag_name"])
+              m = pattern.fullmatch(r["tag_name"])
               if m:
-                  v = tuple(map(int, m.groups()))
-                  seen[v] = seen.get(v, False) or not r["draft"]
-          tags = subprocess.run(["git", "ls-remote", "--tags", f"https://github.com/{repo}", "server@*"],
+                  n = int(m.group(1))
+                  seen[n] = seen.get(n, False) or not r["draft"]
+          tags = subprocess.run(["git", "ls-remote", "--tags", f"https://github.com/{repo}", f"server@{mc}-p*"],
                                 capture_output=True, text=True, check=True).stdout
-          for m in re.finditer(r"refs/tags/server@(\d+)\.(\d+)\.(\d+)$", tags, re.M):
-              seen[tuple(map(int, m.groups()))] = True
+          for line in tags.splitlines():
+              m = pattern.fullmatch(line.split("refs/tags/", 1)[-1].removesuffix("^{}"))
+              if m:
+                  seen[int(m.group(1))] = True
           if not seen:
-              v = (1, 0, 0)
+              n = 1
           else:
-              v = max(seen)
-              if seen[v]:
-                  v = (v[0], v[1], v[2] + 1)
-          print("tag=server@%d.%d.%d" % v)
+              n = max(seen)
+              if seen[n]:
+                  n += 1
+          print(f"tag=server@{mc}-p{n}")
+          print(f"minecraft={mc}")
+          print(f"patch={n}")
           PY
           cat "$GITHUB_OUTPUT"
 
   server:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/build') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/build' || startsWith(github.ref, 'refs/heads/build/'))) || github.event_name == 'workflow_dispatch'
     name: server ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -114,7 +153,7 @@ jobs:
             dist/easy-horizon-server-*.zip
 
   facts:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/build') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/build' || startsWith(github.ref, 'refs/heads/build/'))) || github.event_name == 'workflow_dispatch'
     # The facts archive (tools/ci/easy_facts.sh): the tables a server assembles its game files from,
     # in Rust, with its own download of Mojang's client jar. Built from this commit, like the bundle.
     runs-on: ubuntu-22.04
@@ -136,13 +175,15 @@ jobs:
 
   publish:
     # Signs the server bundles and the facts archive together and puts them and the graph on the draft.
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/build' && needs.server.result == 'success' && needs.facts.result == 'success' && needs.version.outputs.tag != ''
+    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/build' || startsWith(github.ref, 'refs/heads/build/')) && needs.server.result == 'success' && needs.facts.result == 'success' && needs.version.outputs.tag != ''
     needs: [version, server, facts, graph]
     permissions:
       contents: write
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.version.outputs.tag }}
+      MINECRAFT: ${{ needs.version.outputs.minecraft }}
+      PATCH: ${{ needs.version.outputs.patch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -179,7 +220,7 @@ jobs:
             gh release edit "$TAG" --repo "$repo" --target "$GITHUB_SHA"
           else
             gh release create "$TAG" --repo "$repo" --draft --target "$GITHUB_SHA" \
-              --title "Easy Horizon Server ${TAG#server@}" --generate-notes
+              --title "Easy Horizon Server for Minecraft $MINECRAFT, patch $PATCH" --generate-notes
           fi
           gh release upload "$TAG" dist/* --clobber --repo "$repo"
           if [ -f extra/graph.json.gz ]; then
@@ -188,7 +229,7 @@ jobs:
           echo "Draft $TAG is ready: publish it on GitHub (Releases)." >> "$GITHUB_STEP_SUMMARY"
 
   graph:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/build'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/build' || startsWith(github.ref, 'refs/heads/build/'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # easy-horizon: the server bundle for one platform, in dist/easy-horizon-server-<platform>.tar.gz (.zip on
-# Windows). ./horizon-server downloads it on that machine. It holds:
+# Windows). ./easy-server downloads it on that machine. It holds:
 #   horizon-server
 #   horizon-engine          the server build of the game (no audio, no controllers)
 #   horizon-wasm-std.wasm   the std member wasm mods link against, beside the engine
@@ -15,7 +15,7 @@
 # A platform is one entry below. A cross target (built on an Ubuntu x86-64 runner) names Ubuntu's cross gcc prefix
 # and the qemu that runs its programs for the check at the end; a native one (built on a runner of its own: the
 # `os` of its matrix entry in easy-server.yml) names neither. Adding one: an entry here, an entry in the `server`
-# and `check` matrices of easy-server.yml, and its line in ./horizon-server's bundle table.
+# and `check` matrices of easy-server.yml, and its line in ./easy-server's bundle table.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

@@ -1,0 +1,547 @@
+#!/usr/bin/env bash
+# easy-horizon: a Minecraft server (Horizon, in Rust) in one command.
+#
+#   ./easy-server start                      set up what is missing, then run the server
+#   ./easy-server start --background         the same, in the background (stop it with: stop)
+#   ./easy-server setup                      set up without starting
+#   ./easy-server setup --version 26.4.1     set up for one Minecraft version (the newest without it)
+#   ./easy-server update                     the newest patch for the server's Minecraft version
+#   ./easy-server update --version 27.0.0    move the server to another Minecraft version
+#   ./easy-server versions                   the Minecraft versions there is a build for
+#   ./easy-server stop | status | logs | restart | backup | whitelist | op | deop | ban | pardon
+#   ./easy-server cmd say hello              a console command for the running server
+#   ./easy-server help
+#
+# Options (--opt VALUE and --opt=VALUE both work):
+#   --version V          the Minecraft version, for setup, start and update. The data folder remembers it,
+#                        so later commands need it only to move to another version (with update).
+#   --name NAME          the server's name (default: My server)
+#   --player NAME        who may join, repeatable; the first is an operator
+#   --offline            don't check Minecraft accounts (anyone can join under any name)
+#   --open               no whitelist
+#   --port N             the port (default 25565); works on every start
+#   --seed SEED          the new world's seed
+#   --accept-eula        agree to the Minecraft EULA (https://aka.ms/MinecraftEULA) without asking
+# --name, --player, --offline, --open and --seed are read by the first setup only; server.toml keeps
+# them after that.
+#
+# Where it runs: armv7 Linux (Raspberry Pi OS 32-bit and the like). Other machines aren't
+# supported yet.
+#
+# What it downloads: the release of this project for the chosen Minecraft version (its server build
+# for this machine and its facts archive, both checked against the release's SHA256SUMS), then that
+# version's client jar and asset index from Mojang. It makes the game files from them in Rust
+# (horizon-prepare assemble, no Java). Later starts find everything and download nothing.
+#
+# Releases are tagged server@<Minecraft version>-p<patch>, for example server@26.4.1-p2. The first
+# releases, server@1.0.0 to server@1.0.2, are for Minecraft 26.4.1 and count as older than its p1.
+#
+# Everything stays in one folder: .local/easy-server in a checkout, else ./easy-server-data beside
+# this script (./horizon-server-data when that is there from before the rename); HORIZON_SERVER_HOME
+# picks another.
+set -euo pipefail
+
+# The releases everything downloads from: this repository's (easy-server.yml builds them).
+REPO=${EASY_HORIZON_REPO:-GoodDay360/easy-horizon-server}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ -n "${HORIZON_SERVER_HOME:-}" ]; then
+    DATA=$HORIZON_SERVER_HOME
+elif [ -f "$here/Cargo.toml" ] && [ -d "$here/crates/horizon-server" ]; then
+    DATA=$here/.local/easy-server
+elif [ -d "$here/horizon-server-data" ] && [ ! -e "$here/easy-server-data" ]; then
+    # Made by this script before it was renamed from horizon-server.
+    DATA=$here/horizon-server-data
+else
+    DATA=$here/easy-server-data
+fi
+
+say() { printf '%s\n' "$*" >&2; }
+fail() { printf 'easy-server: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || fail "$1 is needed: install it with your package manager, then run this again."; }
+
+# ---------------------------------------------------------------- platform
+
+os=$(uname -s)
+arch=$(uname -m)
+case "$os" in
+    Linux) platform=linux ;;
+    Darwin) platform=macos ;;
+    MINGW* | MSYS* | CYGWIN*) platform=windows ;;
+    *) platform=unknown ;;
+esac
+case "$arch" in
+    x86_64 | amd64) arch=x86_64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    armv7* | armv8l) arch=armv7 ;;
+esac
+# Apple Silicon under Rosetta 2 says x86_64.
+if [ "$platform" = macos ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+    arch=arm64
+fi
+# For tests only (tools/ci/easy_server_test.sh): act as another machine.
+if [ -n "${EASY_SERVER_PLATFORM:-}" ]; then
+    platform=${EASY_SERVER_PLATFORM%-*}
+    arch=${EASY_SERVER_PLATFORM#*-}
+fi
+
+# The server builds a release holds (tools/ci/easy_server_bundle.sh), one per machine. To add one:
+# add its target to easy_server_bundle.sh and the matrices in easy-server.yml, then its line here.
+bundle_asset=""
+case "$platform-$arch" in
+    linux-armv7) bundle_asset=easy-horizon-server-linux-armv7.tar.gz ;;
+    # linux-x86_64) bundle_asset=easy-horizon-server-linux-x86_64.tar.gz ;;
+    # windows-x86_64) bundle_asset=easy-horizon-server-windows-x64.zip ;;
+esac
+exe=""
+[ "$platform" = windows ] && exe=.exe
+
+# Stops here on a machine with no server build yet (help and versions still work there).
+supported() {
+    [ -n "$bundle_asset" ] || fail "$platform $arch isn't supported yet: Easy Horizon Server runs on armv7 Linux for now"
+}
+
+# ---------------------------------------------------------------- releases
+
+# The tags of this repository's published releases, one per line (a draft is never listed).
+# EASY_HORIZON_RELEASES names a file of tags to use instead, for tests.
+release_tags() {
+    if [ -n "${EASY_HORIZON_RELEASES:-}" ]; then
+        cat "$EASY_HORIZON_RELEASES"
+        return 0
+    fi
+    need curl
+    local api=https://api.github.com/repos/$REPO/releases page=1 body
+    while [ "$page" -le 20 ]; do
+        body=$(curl -fsSL --proto '=https' -H 'Accept: application/vnd.github+json' \
+            "$api?per_page=100&page=$page") \
+            || fail "GitHub's list of releases couldn't be read ($api). GitHub answers 60 such requests an hour from one address; try again later."
+        printf '%s\n' "$body" | grep -q '"tag_name"' || break
+        # Each release's "tag_name" comes before its "draft" in GitHub's answer.
+        printf '%s\n' "$body" | awk '
+            /"tag_name":/ { t = $0; sub(/.*"tag_name": *"/, "", t); sub(/".*/, "", t) }
+            /"draft": *false/ { if (t != "") print t; t = "" }
+            /"draft": *true/ { t = "" }'
+        page=$((page + 1))
+    done
+}
+
+# Reads tags on stdin and prints "KEY MINECRAFT TAG" for each release of ours, where KEY sorts (with
+# LC_ALL=C sort) by Minecraft version, then by patch. server@<version>-p<N> is patch N of <version>;
+# the first releases, server@1.0.N, are all for Minecraft 26.4.1 and sort below its p1.
+release_table() {
+    awk '
+        function vkey(v,   n, i, p, k) {
+            n = split(v, p, /[^0-9]+/); k = ""
+            for (i = 1; i <= n; i++) if (p[i] != "") k = k sprintf("%08d", p[i])
+            return k
+        }
+        /^server@1\.0\.[0-9]+$/ {
+            n = $0; sub(/.*\./, "", n)
+            print vkey("26.4.1") "-" sprintf("%08d", n), "26.4.1", $0; next
+        }
+        /^server@[0-9][0-9A-Za-z._-]*-p[0-9]+$/ {
+            v = $0; sub(/^server@/, "", v); n = v
+            sub(/-p[0-9]+$/, "", v); sub(/.*-p/, "", n)
+            print vkey(v) "-" sprintf("%08d", 1000 + n), v, $0
+        }'
+}
+
+table=""
+load_releases() {
+    [ -n "$table" ] && return 0
+    table=$(release_tags | release_table | LC_ALL=C sort)
+    [ -n "$table" ] || fail "$REPO has no published server release yet"
+}
+
+# resolve [VERSION]: sets res_mc and res_tag to the newest patch for VERSION, or of the newest version.
+resolve() {
+    load_releases
+    local line
+    if [ -z "${1:-}" ]; then
+        line=$(printf '%s\n' "$table" | tail -1)
+    else
+        line=$(printf '%s\n' "$table" | awk -v v="$1" '$2 == v' | tail -1)
+        [ -n "$line" ] || fail "there is no release for Minecraft $1. Releases exist for: $(printf '%s\n' "$table" | awk '{print $2}' | uniq | tr '\n' ' ')"
+    fi
+    res_mc=$(printf '%s\n' "$line" | awk '{print $2}')
+    res_tag=$(printf '%s\n' "$line" | awk '{print $3}')
+}
+
+# older A B: true when Minecraft version A is older than B.
+older() {
+    local a b
+    a=$(printf 'server@%s-p0\n' "$1" | release_table | cut -d- -f1)
+    b=$(printf 'server@%s-p0\n' "$2" | release_table | cut -d- -f1)
+    [[ "$a" < "$b" ]]
+}
+
+# ---------------------------------------------------------------- downloads
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+    else fail "sha256sum or shasum is needed"; fi
+}
+
+# fetch TAG ASSET DEST: the release TAG's ASSET, checked against that release's SHA256SUMS.
+# EASY_HORIZON_DOWNLOAD replaces https://github.com/<repo>/releases/download (a mirror, or file:// in tests).
+fetch() {
+    local tag=$1 asset=$2 dest=$3 url proto='=https' tmp want have
+    need curl
+    if [ -n "${EASY_HORIZON_DOWNLOAD:-}" ]; then
+        url=$EASY_HORIZON_DOWNLOAD/$tag
+        proto='=https,file'
+    else
+        url=https://github.com/$REPO/releases/download/$tag
+    fi
+    tmp=$(mktemp -d)
+    say "Downloading $asset ($tag)..."
+    curl -fL --progress-bar --proto "$proto" "$url/$asset" -o "$tmp/$asset" \
+        || { rm -rf "$tmp"; fail "the download failed: $url/$asset"; }
+    curl -fsSL --proto "$proto" "$url/SHA256SUMS" -o "$tmp/SHA256SUMS" \
+        || { rm -rf "$tmp"; fail "the SHA256SUMS of $tag couldn't be downloaded"; }
+    want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
+    [ -n "$want" ] || { rm -rf "$tmp"; fail "$asset isn't listed in the SHA256SUMS of $tag"; }
+    have=$(sha256 "$tmp/$asset")
+    [ "$have" = "$want" ] || { rm -rf "$tmp"; fail "$asset is damaged or was changed (its SHA-256 doesn't match); nothing was installed"; }
+    mv -f "$tmp/$asset" "$dest"
+    rm -rf "$tmp"
+}
+
+# unpack ARCHIVE DIR
+unpack() {
+    mkdir -p "$2"
+    case "$1" in
+        *.zip)
+            if command -v unzip >/dev/null 2>&1; then unzip -oq "$1" -d "$2"
+            else need tar; tar -xf "$1" -C "$2"; fi ;;
+        *) need tar; tar -xzf "$1" -C "$2" ;;
+    esac
+}
+
+# ---------------------------------------------------------------- the EULA
+
+# Only the person running this can agree to the EULA: a flag, HORIZON_EULA=true, or a yes here.
+eula_agreed() {
+    [ "$accept_eula" = 1 ] && return 0
+    [ "${HORIZON_EULA:-}" = true ] && return 0
+    if [ -t 0 ]; then
+        printf 'Do you agree to the Minecraft EULA (https://aka.ms/MinecraftEULA)? [y/N] ' >&2
+        local answer
+        read -r answer
+        case "$answer" in y | Y | yes | YES | Yes) return 0 ;; esac
+    fi
+    return 1
+}
+
+# ---------------------------------------------------------------- state
+
+bin=$DATA/bin
+cache=$DATA/cache
+BUNDLE_PROGRAMS=("horizon-server$exe" "horizon-engine$exe" "horizon-prepare$exe" "easy-horizon-files$exe")
+# What the data folder holds: the Minecraft version its programs are for, and the release they came from.
+VERSION_FILE=$DATA/minecraft-version
+RELEASE_FILE=$DATA/release
+# In each server folder: the release its game files were made from.
+STAMP=easy-server-release
+
+have_programs() {
+    local p
+    for p in "${BUNDLE_PROGRAMS[@]}"; do [ -x "$bin/$p" ] || return 1; done
+}
+read_file() { if [ -f "$1" ]; then tr -d ' \r\n' <"$1"; fi; }
+
+# The servers of this data folder (each folder with a server.toml).
+servers() {
+    local d
+    for d in "$DATA"/servers/*/; do
+        [ -f "$d/server.toml" ] && printf '%s\n' "${d%/}"
+    done
+    return 0
+}
+
+# ---------------------------------------------------------------- installing a release
+
+# install_release TAG MC: the release's programs (renamed over the old ones: a running server keeps
+# its program) and its facts archive, then the data folder remembers both.
+install_release() {
+    local tag=$1 mc=$2 tmp p f
+    tmp=$(mktemp -d)
+    fetch "$tag" "$bundle_asset" "$tmp/$bundle_asset"
+    unpack "$tmp/$bundle_asset" "$tmp/x"
+    for p in "${BUNDLE_PROGRAMS[@]}"; do
+        [ -f "$tmp/x/$p" ] || { rm -rf "$tmp"; fail "the download doesn't hold $p"; }
+    done
+    # A facts archive only fits the programs of its own release.
+    rm -rf "$cache/facts" "$cache"/horizon-facts-*.zip
+    mkdir -p "$cache/facts/$tag"
+    fetch "$tag" "horizon-facts-$mc.zip" "$cache/facts/$tag/horizon-facts-$mc.zip"
+    mkdir -p "$bin"
+    for f in "$tmp/x"/*; do
+        cp -f "$f" "$bin/.new" && mv -f "$bin/.new" "$bin/$(basename "$f")"
+    done
+    for p in "${BUNDLE_PROGRAMS[@]}"; do chmod +x "$bin/$p"; done
+    rm -rf "$tmp"
+    printf '%s\n' "$mc" >"$VERSION_FILE"
+    printf '%s\n' "$tag" >"$RELEASE_FILE"
+}
+
+# needs_game_files DIR: true when the server in DIR has no game files, or ones from another release.
+needs_game_files() {
+    [ -f "$1/resources/horizon-resources.json" ] || return 0
+    local installed
+    installed=$(read_file "$RELEASE_FILE")
+    # Set up by this script before it remembered releases: its game files fit its programs.
+    [ -z "$installed" ] && return 1
+    [ "$(read_file "$1/$STAMP")" != "$installed" ]
+}
+
+# make_game_files DIR: the game files, in Rust only: the release's facts archive (tables computed
+# from Minecraft, tools/ci/easy_facts.sh) and Mojang's client jar and asset index (easy-horizon-files
+# fetches the version its release was built for), assembled by horizon-prepare, then put in place by
+# horizon-server import-resources, which checks them first.
+make_game_files() {
+    local d=$1 mc tag facts files=$cache/minecraft stage=$cache/assembled index jar
+    mc=$(read_file "$VERSION_FILE")
+    tag=$(read_file "$RELEASE_FILE")
+    facts=$cache/facts/$tag/horizon-facts-$mc.zip
+    mkdir -p "$(dirname "$facts")"
+    [ -f "$facts" ] || fetch "$tag" "horizon-facts-$mc.zip" "$facts"
+    say "Downloading Minecraft $mc's client jar and asset index from Mojang..."
+    "$bin/easy-horizon-files$exe" fetch --out "$files" >&2
+    jar=$files/versions/$mc/$mc.jar
+    [ -f "$jar" ] || fail "the programs of $tag didn't download Minecraft $mc's client jar ($jar)"
+    index=$(find "$files/assets/indexes" -name '*.json' 2>/dev/null | head -1)
+    [ -n "$index" ] || fail "no asset index was downloaded into $files/assets/indexes"
+    say "Making the game files for $(basename "$d")..."
+    rm -rf "$stage"
+    "$bin/horizon-prepare$exe" assemble --facts "$facts" --client-jar "$jar" \
+        --asset-index "$index" --output "$stage/$mc" >&2
+    mkdir -p "$d"
+    (cd "$d" && "$bin/horizon-server$exe" import-resources "$stage/$mc") >&2
+    rm -rf "$stage"
+    printf '%s\n' "$tag" >"$d/$STAMP"
+}
+
+# A server that runs while its programs and game files change could save a world the new ones then
+# read wrongly: every server of the data folder must be stopped first.
+require_stopped() {
+    have_programs || return 0
+    local d state
+    while IFS= read -r d; do
+        state=$(cd "$d" && "$bin/horizon-server$exe" status --json 2>/dev/null) || continue
+        case "$state" in
+            *'"phase":"stopped"'* | *'"phase": "stopped"'*) ;;
+            *) fail "the server in $d is running: stop it first (./easy-server stop --name \"$(basename "$d")\"), then run this again" ;;
+        esac
+    done < <(servers)
+}
+
+# Before a move to another Minecraft version: a backup of every server (backups/<time>-before-<v>.zip).
+backup_all() {
+    local d label
+    label=before-$(printf '%s' "$1" | tr -c 'A-Za-z0-9_\n-' '-')
+    while IFS= read -r d; do
+        say "Backing up $(basename "$d") before the move to Minecraft $1..."
+        (cd "$d" && "$bin/horizon-server$exe" backup "$label") >&2 \
+            || fail "the backup of $d failed, so nothing was changed"
+    done < <(servers)
+}
+
+# ---------------------------------------------------------------- commands
+
+name="My server"
+players=()
+offline=0
+open=0
+port=""
+seed=""
+accept_eula=0
+background=0
+want=""
+dir=""
+
+parse() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --*=*) set -- "${1%%=*}" "${1#*=}" "${@:2}"; continue ;;
+        esac
+        case "$1" in
+            --version) [ $# -ge 2 ] || fail "--version needs a Minecraft version, for example 26.4.1"; want=$2; shift 2 ;;
+            --name) [ $# -ge 2 ] || fail "--name needs a name"; name=$2; shift 2 ;;
+            --player) [ $# -ge 2 ] || fail "--player needs a name"; players+=("$2"); shift 2 ;;
+            --offline) offline=1; shift ;;
+            --open) open=1; shift ;;
+            --port) [ $# -ge 2 ] || fail "--port needs a number"; port=$2; shift 2 ;;
+            --seed) [ $# -ge 2 ] || fail "--seed needs a seed"; seed=$2; shift 2 ;;
+            --accept-eula) accept_eula=1; shift ;;
+            --background | -d) background=1; shift ;;
+            *) fail "unknown option $1 (./easy-server help)" ;;
+        esac
+    done
+    case "$port" in '' | *[!0-9]*) [ -z "$port" ] || fail "--port needs a number" ;; esac
+    case "$want" in
+        '' | [0-9]*) ;;
+        *) fail "--version takes a Minecraft version such as 26.4.1, not $want" ;;
+    esac
+    case "$want" in *[!0-9A-Za-z._-]*) fail "--version takes a Minecraft version such as 26.4.1, not $want" ;; esac
+    return 0
+}
+
+# The Minecraft version the data folder is set up for: its record, or 26.4.1 for a folder this script
+# set up before it kept one (26.4.1 was the only version then).
+current_version() {
+    local v
+    v=$(read_file "$VERSION_FILE")
+    if [ -z "$v" ] && { have_programs || [ -n "$(servers)" ]; }; then v=26.4.1; fi
+    printf '%s' "$v"
+}
+
+# setup [update]: everything the server needs, for the chosen version; with update, the newest patch.
+setup() {
+    local update=${1:-0} current installed fresh=0 d targets
+    supported
+    dir=$DATA/servers/$name
+    current=$(current_version)
+    installed=$(read_file "$RELEASE_FILE")
+    [ -f "$dir/server.toml" ] || fresh=1
+    # Every server of the folder shares the programs: each one gets game files that fit them.
+    targets=$({ servers; if [ "$fresh" = 1 ]; then printf '%s\n' "$dir"; fi; } | sort -u)
+    if [ "$fresh" = 1 ]; then
+        # Asked before the downloads, so nobody waits for them to be refused.
+        eula_agreed || fail "the server can't start until you agree to the Minecraft EULA: run it again with --accept-eula, or answer yes"
+    fi
+
+    if [ "$update" = 1 ]; then
+        resolve "${want:-$current}"
+        if [ -n "$current" ] && [ "$res_mc" != "$current" ] && older "$res_mc" "$current"; then
+            fail "this server runs Minecraft $current, and a world can't go back to an older version ($res_mc). To go back, set up a new server folder, or restore a backup made before the move."
+        fi
+        if [ "$res_tag" = "$installed" ] && have_programs; then
+            say "$res_tag is already installed (the newest release for Minecraft $res_mc)."
+        else
+            require_stopped
+            if [ -n "$current" ] && [ "$res_mc" != "$current" ] && [ -n "$(servers)" ]; then
+                backup_all "$res_mc"
+            fi
+            install_release "$res_tag" "$res_mc"
+            say "Installed $res_tag (Minecraft $res_mc)."
+        fi
+    else
+        if [ -n "$current" ] && [ -n "$want" ] && [ "$want" != "$current" ]; then
+            fail "this server is set up for Minecraft $current. To move it to $want: ./easy-server update --version $want (stop the server first)"
+        fi
+        # Downloads only for a folder with no programs yet, or one from before releases were remembered
+        # whose server needs game files made (the facts archive must come from the programs' release).
+        local missing=0
+        while IFS= read -r d; do
+            if [ -n "$d" ] && needs_game_files "$d"; then missing=1; fi
+        done <<<"$targets"
+        if ! have_programs || { [ -z "$installed" ] && [ "$missing" = 1 ]; }; then
+            resolve "${want:-$current}"
+            install_release "$res_tag" "$res_mc"
+        fi
+    fi
+
+    while IFS= read -r d; do
+        if [ -n "$d" ] && needs_game_files "$d"; then make_game_files "$d"; fi
+    done <<<"$targets"
+    if [ "$fresh" = 1 ]; then
+        local args=(init --eula --world world --yes)
+        [ "$offline" = 1 ] && args+=(--offline)
+        if [ "$open" = 1 ]; then args+=(--no-whitelist); else args+=(--whitelist); fi
+        [ -n "$seed" ] && args+=(--seed "$seed")
+        local p
+        for p in "${players[@]}"; do args+=(--player "$p"); done
+        [ ${#players[@]} -gt 0 ] && args+=(--op "${players[0]}")
+        (cd "$dir" && "$bin/horizon-server$exe" "${args[@]}") >&2
+    fi
+    if [ -n "$port" ]; then
+        sed -i.bak "s/^port = .*/port = $port/" "$dir/server.toml" && rm -f "$dir/server.toml.bak"
+    fi
+    return 0
+}
+
+server() {
+    (cd "$dir" && exec "$bin/horizon-server$exe" "$@")
+}
+
+# The server's folder for commands that don't set anything up.
+find_dir() {
+    supported
+    dir=$DATA/servers/$name
+    [ -f "$dir/server.toml" ] || fail "there is no server yet: ./easy-server start"
+}
+
+# versions: the Minecraft versions with a release, each with its newest patch.
+versions() {
+    load_releases
+    local current installed
+    current=$(current_version)
+    installed=$(read_file "$RELEASE_FILE")
+    printf '%s\n' "$table" | awk -v cur="$current" -v inst="$installed" '
+        { last[$2] = $3; if (!($2 in seen)) { seen[$2] = 1; order[++n] = $2 } }
+        END {
+            for (i = n; i >= 1; i--) {
+                v = order[i]; note = ""
+                if (v == cur) note = (inst == "" ? "   (this server)" : "   (this server: " inst ")")
+                printf "%-12s newest release %s%s\n", v, last[v], note
+            }
+        }'
+}
+
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+
+# Commands passed to horizon-server take its own arguments: only --name is read here.
+take_name() {
+    rest=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --name) [ $# -ge 2 ] || fail "--name needs a name"; name=$2; shift 2 ;;
+            --name=*) name=${1#*=}; shift ;;
+            *) rest+=("$1"); shift ;;
+        esac
+    done
+}
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+rest=()
+case "$command" in
+    start)
+        parse "$@"
+        setup
+        say "Server folder: $dir (Minecraft $(current_version))"
+        if [ "$background" = 1 ]; then
+            server start
+            say "Running in the background: ./easy-server status, logs, stop."
+        else
+            say "Starting. Type commands into the console; Ctrl-C stops the server (it saves first)."
+            server run
+        fi
+        ;;
+    setup)
+        parse "$@"
+        setup
+        say "Ready in $dir (Minecraft $(current_version)). Start it with: ./easy-server start"
+        ;;
+    update)
+        parse "$@"
+        setup 1
+        say "Up to date: Minecraft $(current_version), $(read_file "$RELEASE_FILE"). Start it with: ./easy-server start"
+        ;;
+    versions)
+        versions
+        ;;
+    stop | status | logs | backup | restart | version | whitelist | op | deop | ban | pardon | cmd)
+        take_name "$@"
+        find_dir
+        server "$command" ${rest[@]+"${rest[@]}"}
+        ;;
+    help | -h | --help)
+        usage
+        ;;
+    *)
+        fail "unknown command $command (./easy-server help)"
+        ;;
+esac

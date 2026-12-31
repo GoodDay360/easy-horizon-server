@@ -1,22 +1,32 @@
 # Easy Horizon Server
 
-An optimized, multithreaded Minecraft: Java Edition 26.4.1 server written in Rust, forked from
-[Horizon](https://gitlab.com/horizon-rust/horizon). It sets itself up in one command, and vanilla 26.4.1 clients
-and Horizon clients can join it.
+An optimized, multithreaded Minecraft: Java Edition server written in Rust, forked from
+[Horizon](https://gitlab.com/horizon-rust/horizon). It sets itself up in one command, for the Minecraft version
+you pick, and vanilla clients of that version and Horizon clients can join it.
 
 ```sh
 mkdir my-server && cd my-server
-curl -fsSLO https://raw.githubusercontent.com/GoodDay360/easy-horizon-server/main/horizon-server
-chmod +x horizon-server
-./horizon-server start
+curl -fsSLO https://raw.githubusercontent.com/GoodDay360/easy-horizon-server/main/easy-server
+chmod +x easy-server
+./easy-server start
 ```
 
-That one file (about 12 KB) is all you need: there is no need to clone this repository on the server. The
-first start asks whether you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), downloads the server
-build from this repository's latest release and Minecraft's client jar from Mojang, sets it up and runs it, with
-its console in your terminal. Ctrl-C stops it and saves the world. Later starts skip the setup and run at once.
+That one file (about 23 KB) is all you need: there is no need to clone this repository on the server. The
+first start asks whether you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), downloads this
+repository's server build for the newest Minecraft version it has a release for, and that version's client jar
+from Mojang, sets it up and runs it, with its console in your terminal. Ctrl-C stops it and saves the world.
+Later starts skip the setup and run at once.
 
-Everything goes into `horizon-server-data/` beside the script. A clone of the repository is only needed to build
+To set up another Minecraft version, name it once; the server remembers it:
+
+```sh
+./easy-server setup --version 26.4.1
+./easy-server start
+```
+
+`./easy-server versions` lists the versions there is a release for.
+
+Everything goes into `easy-server-data/` beside the script. A clone of the repository is only needed to build
 or change the server; the script works from a clone too, and keeps its data in `.local/easy-server` there.
 
 This is an unofficial fork of Horizon. It isn't made by or affiliated with the Horizon team, Mojang or Microsoft.
@@ -36,7 +46,7 @@ The armv7 build needs glibc 2.35 or newer (Raspberry Pi OS bookworm and newer), 
 Horizon is Minecraft: Java Edition rewritten in Rust. This fork keeps the game as upstream has it and adds two
 things for people who run a server:
 
-- **Setup in one command.** `./horizon-server` downloads this repository's server build and Mojang's files,
+- **Setup in one command.** `./easy-server` downloads this repository's server build and Mojang's files,
   checks them against the release's checksums, sets them up and runs the server. There is no Java to install
   and no repository to clone. It is built first for small machines, such as a Raspberry Pi on 32-bit Raspberry
   Pi OS.
@@ -66,44 +76,73 @@ covers damage, healing, despawning, target changes, mod effects, mod entity part
 serial tick: a mob in parallel sees the others as the tick found them. No mob or item is ever lost or doubled. [docs/easy-async.md](docs/easy-async.md) has
 every option, what stays serial, and the commands.
 
+## Minecraft versions and updates
+
+Each release is for one Minecraft version, and its tag says which, with our own patch number for it:
+`server@<Minecraft version>-p<patch>`, for example `server@26.4.1-p2` or `server@27.0.0-p1`. Each version
+counts its patches on its own, so an older version still gets fixes after a newer one is out.
+
+| Command | What it installs |
+|---|---|
+| `./easy-server setup` or `start`, the first time | The newest patch of the newest version |
+| `./easy-server setup --version V`, the first time | The newest patch of version V |
+| `./easy-server start`, later | Nothing: it runs what is installed |
+| `./easy-server update` | The newest patch of the server's own version |
+| `./easy-server update --version V` | Moves the server to version V, after backing up the world |
+
+Stop the server before an update. A move to another version refuses an older version than the server has (a
+world played in a newer version isn't meant to go back), backs up every world into its `backups/` folder, then
+installs the new release and makes new game files. `setup` and `start` never change the version: given another
+one, they stop and name the `update` command. [docs/easy-server.md](docs/easy-server.md) has the details,
+including how a fix for an older version is released.
+
+The first releases, `server@1.0.0` to `server@1.0.2`, came before this tag scheme. The script reads them as
+releases for Minecraft 26.4.1, older than its first `-p` patch. If you have the old script, `horizon-server`,
+replace it with `easy-server`: it can't follow the new tags. `easy-server` uses the old `horizon-server-data`
+folder as it is.
+
 ## What the first start does on armv7
 
-1. Downloads `easy-horizon-server-linux-armv7.tar.gz` from this repository's latest release and checks it
-   against the release's `SHA256SUMS`. It holds `horizon-server`, `horizon-engine` (the game, built without audio
-   or controllers), `horizon-wasm-std.wasm` (for wasm mods), `horizon-prepare` and `easy-horizon-files`.
-2. Downloads the release's facts archive, `horizon-facts-26.4.1.zip`, checked the same way. It holds tables
+1. Picks the release (above) from this repository's published releases.
+2. Downloads its `easy-horizon-server-linux-armv7.tar.gz` and checks it against the release's `SHA256SUMS`. It
+   holds `horizon-server`, `horizon-engine` (the game, built without audio or controllers),
+   `horizon-wasm-std.wasm` (for wasm mods), `horizon-prepare` and `easy-horizon-files`.
+3. Downloads the release's facts archive, `horizon-facts-<version>.zip`, checked the same way. It holds tables
    computed from Minecraft (block states, collision shapes, models, world generation data), not Mojang's code,
    assets or jars.
-3. Downloads Minecraft 26.4.1's client jar and asset index from Mojang, each checked against the SHA-1 that
-   `research-lock.json` pins.
-4. Makes the game files from them with `horizon-prepare assemble`.
-5. Checks the files and puts them in place with `horizon-server import-resources`.
-6. Writes `server.toml` and starts the server.
+4. Downloads that Minecraft version's client jar and asset index from Mojang, each checked against the SHA-1
+   the release was built with.
+5. Makes the game files from them with `horizon-prepare assemble`.
+6. Checks the files and puts them in place with `horizon-server import-resources`.
+7. Writes `server.toml` and starts the server.
 
-Steps 2 to 5 run only when the server has no game files yet, and again after `update`.
+Steps 2 to 6 run again only after `update` installs a new release.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `./horizon-server start` | Sets up what is missing, then runs the server with its console |
-| `./horizon-server start --background` | The same, in the background |
-| `./horizon-server setup` | Sets up without starting |
-| `./horizon-server stop`, `status`, `logs`, `restart`, `backup` | The server's own commands |
-| `./horizon-server whitelist`, `op`, `deop`, `ban`, `pardon` | Manage players |
-| `./horizon-server cmd say hi` | A console command for the running server |
-| `./horizon-server update` | Newer programs and game files (stop the server first) |
+| `./easy-server start` | Sets up what is missing, then runs the server with its console |
+| `./easy-server start --background` | The same, in the background |
+| `./easy-server setup` | Sets up without starting |
+| `./easy-server update` | The newest patch for the server's Minecraft version (stop the server first) |
+| `./easy-server update --version V` | Moves the server to Minecraft version V (stop the server first) |
+| `./easy-server versions` | The Minecraft versions there is a release for, newest first |
+| `./easy-server stop`, `status`, `logs`, `restart`, `backup` | The server's own commands |
+| `./easy-server whitelist`, `op`, `deop`, `ban`, `pardon` | Manage players |
+| `./easy-server cmd say hi` | A console command for the running server |
 
-Options for the first start:
+Options (each one also works as `--option=value`):
 
 | Option | Meaning |
 |---|---|
+| `--version V` | The Minecraft version, for example `26.4.1`. Read by `setup` and `start` the first time, and by `update` |
 | `--name NAME` | The server's name (default: My server) |
 | `--player NAME` | Who may join; repeat it for more players. The first one is an operator |
 | `--offline` | Don't check Minecraft accounts: anyone can join under any name |
 | `--open` | No whitelist |
 | `--seed SEED` | The new world's seed |
-| `--port N` | The port (default 25565); works on any start |
+| `--port N` | The port (default 25565); works on every start |
 | `--accept-eula` | Agree to the Minecraft EULA without being asked (or set `HORIZON_EULA=true`) |
 
 An offline server (`--offline`) lets anyone in under any name: keep it on your own network or a tailnet, or share
@@ -111,11 +150,14 @@ the address only with people you trust.
 
 ## Where everything is kept
 
-Everything goes into one data folder: `horizon-server-data` beside the script, `.local/easy-server` when you run
-the script from a clone of the repository, or the folder `HORIZON_SERVER_HOME` names.
+Everything goes into one data folder: `easy-server-data` beside the script (`horizon-server-data` if the old
+script made one there), `.local/easy-server` when you run the script from a clone of the repository, or the
+folder `HORIZON_SERVER_HOME` names.
 
 ```text
 <data folder>/
+  minecraft-version    the Minecraft version this folder is set up for
+  release              the release its programs came from, for example server@26.4.1-p2
   bin/                 horizon-server, horizon-engine, horizon-prepare, easy-horizon-files, horizon-wasm-std.wasm
   cache/               the downloads: the facts archive and Mojang's client jar and assets
   servers/My server/   one server (its name is --name):
@@ -123,6 +165,7 @@ the script from a clone of the repository, or the folder `HORIZON_SERVER_HOME` n
     server.properties  written from server.toml before every start: don't edit it
     world/             the world
     resources/         the game files made on the first start
+    easy-server-release   the release the game files were made from
     logs/latest.log    the log
     backups/           automatic and manual backups
     whitelist.json, ops.json, banned-players.json, ...   vanilla's player lists
@@ -138,7 +181,7 @@ The first start writes `server.toml` from the start options (`--name`, `--player
 more, except `--port`, which updates it on every start. Before every start the server writes vanilla's
 `server.properties` from it, so edit `server.toml`, never `server.properties`.
 
-Changes apply when the server starts again: `./horizon-server restart`, or stop and start it. `[async]` is the
+Changes apply when the server starts again: `./easy-server restart`, or stop and start it. `[async]` is the
 exception: `/async config ...` changes it while the server runs and writes it back into the file.
 
 | Section | What it holds |
@@ -159,28 +202,37 @@ The file the first start writes lists every key with a comment, and the optional
 
 ## Running it from a panel or a service
 
-What a process manager, a hosting panel or a container needs to know:
+A hosting panel (Pterodactyl, Pelican, AMP and the like), a process manager or a container needs two commands,
+run in the folder that holds the script:
+
+```sh
+# Install, and later update (run it with the server stopped). On an empty folder it sets everything up.
+./easy-server update --accept-eula --name server --version <Minecraft version>
+
+# Start. It stays in the foreground and downloads nothing once installed.
+./easy-server start --name server --port <port>
+```
 
 | | |
 |---|---|
-| Start command | `./horizon-server start --accept-eula --port <port>`, in the folder that holds the script. It stays in the foreground |
-| Data folder | `HORIZON_SERVER_HOME=<folder>`; point it at the panel's persistent storage |
+| Minecraft version | Give `--version` to the install command only, from the panel's own setting. Left empty (no `--version`), a new server gets the newest version and an existing one keeps its own. Changing the setting and running the install command again moves the server to that version, after a backup. Don't put `--version` in the start command: a start with another version than the server has stops with an error |
+| Version list | `./easy-server versions` prints one line per version with a release, newest first, the version in the first column, for a panel's drop-down. It runs on any machine |
+| Server name | Any name, the same in both commands. `server` gives the folder `easy-server-data/servers/server/` |
+| Data folder | `easy-server-data` beside the script, wherever the script is. `HORIZON_SERVER_HOME=<folder>` puts it elsewhere, for example on the panel's persistent storage |
 | Console | Each line on stdin is a console command (`say hi`, `op Alex`, `list`). The log goes to stdout and `logs/latest.log`. With no stdin (a service, a detached container), the server just runs |
 | Ready line | `Done (1.234s)! For help, type "help"`: match `)! For help, type ` |
 | Stop | Send `stop` on stdin (what panels do). `horizon-server` also stops cleanly on SIGTERM, SIGINT (Ctrl-C) or SIGHUP, and each one saves the world first. The script runs it in a subshell, so the signal must reach it: systemd and Ctrl-C send it to every process, while a container whose PID 1 is the script needs `docker run --init` or the `stop` command. Give a big world a minute to save before a hard kill; SIGKILL doesn't save |
 | Port | 25565 TCP by default. `--port` sets it on every start, so a panel's port allocation always wins |
-| EULA | `--accept-eula`, or `HORIZON_EULA=true`. Without either and no terminal to ask, the first start stops and says why |
-| First start | Needs internet, `bash`, `curl`, `tar` and `sha256sum`. It downloads the latest **published** release of this repository (a draft doesn't count), then Mojang's client jar, and makes the game files. Later starts skip all of it |
-| Updates | Stop the server, run `./horizon-server update`, start it again |
+| EULA | `--accept-eula`, or `HORIZON_EULA=true` (for a panel's checkbox). With neither and no terminal to ask, the install stops and says why |
+| Other first-install settings | `--player NAME`, `--offline`, `--open`, `--seed SEED` on the install command; after that `server.toml` holds them |
+| Errors | The script exits non-zero and prints `easy-server: <what went wrong and what to do>` on stderr |
+| Needs | `bash`, `curl`, `tar` and `sha256sum` (or `shasum`); internet for install and update. Install and update download only **published** releases of this repository |
 | Crashes | The supervisor (`horizon-server`) restarts the game by itself (`[engine] restart_on_crash`) |
 
-**Pterodactyl, Pelican, AMP.** These run on 64-bit machines (x86-64, and arm64 for some), and this project
-builds armv7 only for now, so they can't run it yet. The script also refuses an arm64 system, a Raspberry Pi
-on 64-bit Raspberry Pi OS included, until there is an arm64 build. An x86-64 or arm64 build is one entry in the build
-scripts ([docs/easy-server.md](docs/easy-server.md), "Adding a platform"). Once one exists, an egg needs only the
-table above: the start command with `{{SERVER_PORT}}`, the stop command `stop`, the ready text `)! For help, type `,
-and `HORIZON_SERVER_HOME=/home/container` with `HORIZON_EULA` as a variable. Upstream Horizon's own egg
-(`packaging/server/pterodactyl-egg.json`) installs upstream's x86-64 release, not this one.
+The machine must be one there is a server build for, armv7 Linux for now. Most panels run on x86-64 or arm64,
+so they need a build for that machine first; one is an entry in the build scripts
+([docs/easy-server.md](docs/easy-server.md), "Adding a platform"). On any other machine the install command
+stops with `isn't supported yet`.
 
 **systemd**, on the Raspberry Pi itself. Save this as `/etc/systemd/system/horizon.service`, with your user and
 the folder that holds the script:
@@ -195,7 +247,7 @@ Wants=network-online.target
 User=pi
 WorkingDirectory=/home/pi/my-server
 Environment=HORIZON_EULA=true
-ExecStart=/home/pi/my-server/horizon-server start
+ExecStart=/home/pi/my-server/easy-server start
 # SIGTERM stops the server cleanly; saving a big world takes a moment.
 TimeoutStopSec=120
 Restart=on-failure
@@ -205,16 +257,22 @@ WantedBy=multi-user.target
 ```
 
 Then `sudo systemctl enable --now horizon`. `journalctl -u horizon -f` shows the log, and
-`./horizon-server cmd say hi` sends a console command to it.
+`./easy-server cmd say hi` sends a console command to it. To update, `sudo systemctl stop horizon`, then
+`./easy-server update`, then `sudo systemctl start horizon`.
 
 ## Releases
 
 One workflow, [`easy-server.yml`](.github/workflows/easy-server.yml), builds everything:
 
-- A pull request into `build` checks that the server still compiles for armv7.
-- A push to `build` makes a draft release, `server@X.Y.Z`, with the armv7 server build and the facts archive,
-  signed with this project's key (`SHA256SUMS` and `SHA256SUMS.sig`). No draft is made unless both build.
-  Publish the draft on GitHub, and `./horizon-server` downloads from it.
+- A pull request into `build` checks that the server still compiles for armv7, and runs shellcheck and
+  `tools/ci/easy_server_test.sh` on `./easy-server`.
+- A push to `build` makes a draft release, `server@<Minecraft version>-p<patch>`, with the armv7 server build
+  and the facts archive, signed with this project's key (`SHA256SUMS` and `SHA256SUMS.sig`). The version is the
+  one `research-lock.json` pins in that commit; the patch is the next one for that version, or the draft that is
+  already open for it. No draft is made unless both build. Publish the draft on GitHub, and `./easy-server`
+  downloads from it.
+- A push to a `build/<Minecraft version>` branch does the same for an older version, to ship a fix for it
+  after main has moved on.
 - Started by hand, it builds the same files as run artifacts, with no release.
 
 A push to `main` runs nothing.
@@ -224,7 +282,8 @@ files are never published. The server's own copy of Mojang's files comes from Mo
 
 ## More
 
-- [docs/easy-server.md](docs/easy-server.md): the setup in detail, the wasm std member, and how to add a platform
+- [docs/easy-server.md](docs/easy-server.md): the setup in detail, versions and tags, panels, the script's
+  tests, the wasm std member, and how to add a platform
   (x86-64 Linux and Windows are one entry each, ready to turn on).
 - [docs/easy-async.md](docs/easy-async.md): the built-in Async mod's `[async]` section and `/async` commands.
 - [docs/hosting.md](docs/hosting.md): upstream Horizon's guide to `horizon-server` itself: `server.toml`, the
