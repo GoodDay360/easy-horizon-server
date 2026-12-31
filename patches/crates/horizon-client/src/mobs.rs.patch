@@ -1,0 +1,27 @@
+diff --git a/crates/horizon-client/src/mobs.rs b/crates/horizon-client/src/mobs.rs
+index f7c47c2fef..16a91de221 100644
+--- a/crates/horizon-client/src/mobs.rs
++++ b/crates/horizon-client/src/mobs.rs
+@@ -5054,7 +5054,9 @@ impl Mob {
+         // with `lastHurt` by this incoming amount, before armor and Resistance,
+         // and `actuallyHurt` gets only what it adds.
+         let incoming = amount;
+-        let cooldown = self.invulnerable as f32 > 10.0;
++        // easy-horizon: tt20 scales the cooldown below 20 TPS (its threshold and its length).
++        let cooldown = self.invulnerable as f32
++            > horizon_core::tt20::ticks_f32(horizon_core::tt20::Part::Iframe, 10.0);
+         if cooldown {
+             if incoming <= self.last_hurt {
+                 return false;
+@@ -5206,6 +5208,11 @@ impl Mob {
+         // added, so a hit no listener changes keeps vanilla's.
+         self.last_hurt = incoming + container.pre_change();
+         self.invulnerable = container.post_attack_invulnerability_ticks();
++        if !window {
++            // easy-horizon: tt20 shortens a fresh hit's cooldown below 20 TPS.
++            self.invulnerable =
++                horizon_core::tt20::ticks(horizon_core::tt20::Part::Iframe, self.invulnerable);
++        }
+         if window {
+             knock = false;
+         } else {

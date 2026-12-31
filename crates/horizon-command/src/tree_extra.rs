@@ -327,6 +327,8 @@ pub fn register_dedicated(d: &mut Dispatcher, root: usize) {
 pub fn register_horizon_dedicated(d: &mut Dispatcher, root: usize) {
     // easy-horizon: the built-in Async mod's `/async`.
     crate::async_tree::register(d, root);
+    // easy-horizon: the built-in tt20 mod's `/tt20`.
+    crate::tt20_tree::register(d, root);
     for name in ["tps", "mspt"] {
         let n = d.literal(root, name);
         d.requires(n, GAMEMASTERS);

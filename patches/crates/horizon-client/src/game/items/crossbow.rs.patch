@@ -1,0 +1,17 @@
+diff --git a/crates/horizon-client/src/game/items/crossbow.rs b/crates/horizon-client/src/game/items/crossbow.rs
+index aefcd55e46..2377411a1a 100644
+--- a/crates/horizon-client/src/game/items/crossbow.rs
++++ b/crates/horizon-client/src/game/items/crossbow.rs
+@@ -121,7 +121,11 @@ impl Game<'_> {
+             random,
+             DEFAULT_CROSSBOW_CHARGE_SECONDS,
+         );
+-        (seconds.max(0.0) * 20.0).floor() as i32
++        // easy-horizon: tt20 charges a crossbow faster below 20 TPS.
++        horizon_core::tt20::ticks(
++            horizon_core::tt20::Part::Crossbow,
++            (seconds.max(0.0) * 20.0).floor() as i32,
++        )
+     }
+ 
+     /// `CrossbowItem.getChargingSounds`: a selected set can omit individual sounds.

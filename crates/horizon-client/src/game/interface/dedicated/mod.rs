@@ -213,7 +213,8 @@ impl Watchdog {
             let next = self.next_nanos.load(Ordering::Relaxed);
             let now = u64::try_from(self.base.elapsed().as_nanos()).unwrap_or(u64::MAX);
             let behind = now.saturating_sub(next);
-            if behind > max {
+            // easy-horizon: tt20's `server_watchdog = false` never lets it fire.
+            if behind > max && horizon_core::tt20::watchdog() {
                 // ServerWatchdog: the server thread's stack first, while it is still stuck.
                 // easy-horizon: and the Async helpers' stacks, when a parallel phase hangs.
                 let stack = super::async_tick::with_helper_stacks(
@@ -2857,6 +2858,7 @@ impl Game<'_> {
         // partially overriding spawn limits see `server.toml`'s configured defaults.
         load_entities();
         super::async_tick::load_from_server_toml();
+        super::tt20::load_from_server_toml();
         // Apply the ticket policy before the first level restores saved portal tickets.
         self.exploits = load_exploits();
         drop(init_step);
@@ -3510,6 +3512,8 @@ impl Game<'_> {
             // subscribed to it, as RemoteSampleLogger.useSample sends it.
             self.emit_dedicated_tick_sample(began, tick_method);
             super::health::record_tick(took);
+            // easy-horizon: the built-in tt20's TPS meter, after every tick.
+            super::tt20::on_tick();
             if let Some(host) = self.lan.as_mut() {
                 host.hub.anticheat_record_tick_duration(took);
             }

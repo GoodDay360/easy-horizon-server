@@ -43,7 +43,7 @@ The armv7 build needs glibc 2.35 or newer (Raspberry Pi OS bookworm and newer), 
 
 ## Why this fork
 
-Horizon is Minecraft: Java Edition rewritten in Rust. This fork keeps the game as upstream has it and adds two
+Horizon is Minecraft: Java Edition rewritten in Rust. This fork keeps the game as upstream has it and adds three
 things for people who run a server:
 
 - **Setup in one command.** `./easy-server` downloads this repository's server build and Mojang's files,
@@ -53,6 +53,8 @@ things for people who run a server:
 - **Mob ticking on more than one core.** Parallel mob ticking is built in, so a server with
   many mobs spreads their turns across the CPU instead of running them all on the server thread. It keeps
   working with mods loaded.
+- **Timers that keep up with a slow server.** On a machine that can't hold 20 TPS, digging, eating, bows and
+  the like take as long as they would at 20 TPS, when `[tt20]` is on.
 
 Our changes live in files of their own (`files/`) and in small patches to upstream files (`patches/`), so the
 fork can keep pulling Horizon's updates. [docs/easy-async-upstream.md](docs/easy-async-upstream.md) explains
@@ -75,6 +77,21 @@ covers damage, healing, despawning, target changes, mod effects, mod entity part
 `living_breathe` can't be handed over, and a level stays serial while a mod listens to it. It is not vanilla's
 serial tick: a mob in parallel sees the others as the tick found them. No mob or item is ever lost or doubled. [docs/easy-async.md](docs/easy-async.md) has
 every option, what stays serial, and the commands.
+
+## Timers that keep up with a slow server (tt20)
+
+The tt20 mod's behaviour is built in too, with its `/tt20` commands. It is off by default. To turn it on, add
+this to `server.toml`, or run `/tt20 toggle`:
+
+```toml
+[tt20]
+enable = true
+```
+
+Below 20 TPS it shortens what is counted in ticks, or adds the ticks the server missed, so digging, eating,
+bows, item cooldowns, effects, growing up, portals, sleeping, fluids and random ticks take about as long as at
+20 TPS. It doesn't make a tick faster, and at 20 TPS it changes nothing. [docs/easy-tt20.md](docs/easy-tt20.md)
+has every key, the commands, and where it differs from tt20.
 
 ## Minecraft versions and updates
 
@@ -181,8 +198,9 @@ The first start writes `server.toml` from the start options (`--name`, `--player
 more, except `--port`, which updates it on every start. Before every start the server writes vanilla's
 `server.properties` from it, so edit `server.toml`, never `server.properties`.
 
-Changes apply when the server starts again: `./easy-server restart`, or stop and start it. `[async]` is the
-exception: `/async config ...` changes it while the server runs and writes it back into the file.
+Changes apply when the server starts again: `./easy-server restart`, or stop and start it. `[async]` and
+`[tt20]` are the exceptions: `/async config ...` and `/tt20 toggle` change them while the server runs and write
+them back into the file.
 
 | Section | What it holds |
 |---|---|
@@ -194,9 +212,10 @@ exception: `/async config ...` changes it while the server runs and writes it ba
 | `[panel]` | The built-in web panel's address, `127.0.0.1:8130` (this computer only); `""` turns it off |
 | `[api]` | The control API that `stop`, `status` and `cmd` talk to; on `127.0.0.1` by default |
 | `[async]` | Parallel mob ticking, off by default ([docs/easy-async.md](docs/easy-async.md)) |
+| `[tt20]` | Timers that keep up with a slow server, off by default ([docs/easy-tt20.md](docs/easy-tt20.md)) |
 
 The file the first start writes lists every key with a comment, and the optional sections (`[async]`,
-`[regions]`, `[anticheat]` and the rest) as commented-out examples. Every key is described in
+`[tt20]`, `[regions]`, `[anticheat]` and the rest) as commented-out examples. Every key is described in
 [docs/hosting.md](docs/hosting.md) (section 4) and [docs/api/server-reference.md](docs/api/server-reference.md).
 `horizon-server` checks the file when it starts and refuses one with an unknown key or a bad value, naming it.
 
@@ -286,6 +305,8 @@ files are never published. The server's own copy of Mojang's files comes from Mo
   tests, the wasm std member, and how to add a platform
   (x86-64 Linux and Windows are one entry each, ready to turn on).
 - [docs/easy-async.md](docs/easy-async.md): parallel mob ticking's `[async]` section and `/async` commands.
+- [docs/easy-tt20.md](docs/easy-tt20.md): the `[tt20]` section and `/tt20` commands.
+- [references.md](references.md): the mods and projects this fork took ideas from.
 - [docs/hosting.md](docs/hosting.md): upstream Horizon's guide to `horizon-server` itself: `server.toml`, the
   console, backups, the web panel.
 

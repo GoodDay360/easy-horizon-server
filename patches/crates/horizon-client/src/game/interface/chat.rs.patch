@@ -1,0 +1,16 @@
+diff --git a/crates/horizon-client/src/game/interface/chat.rs b/crates/horizon-client/src/game/interface/chat.rs
+index ae9d8ef828..44a16e8eee 100644
+--- a/crates/horizon-client/src/game/interface/chat.rs
++++ b/crates/horizon-client/src/game/interface/chat.rs
+@@ -2484,7 +2484,10 @@ impl Game<'_> {
+                 .bool_at(horizon_client::gamerules::vanilla::WATER_SOURCE_CONVERSION),
+             lava_source_conversion: r
+                 .bool_at(horizon_client::gamerules::vanilla::LAVA_SOURCE_CONVERSION),
+-            random_tick_speed: r.int_at(horizon_client::gamerules::vanilla::RANDOM_TICK_SPEED),
++            // easy-horizon: tt20 random-ticks faster below 20 TPS (the rule itself keeps its value).
++            random_tick_speed: horizon_core::tt20::random_tick_speed(
++                r.int_at(horizon_client::gamerules::vanilla::RANDOM_TICK_SPEED),
++            ),
+             block_drops: r.bool_at(horizon_client::gamerules::vanilla::BLOCK_DROPS),
+             mob_griefing: r.bool_at(horizon_client::gamerules::vanilla::MOB_GRIEFING),
+             max_snow_accumulation_height: r

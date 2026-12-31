@@ -6,6 +6,7 @@
 
 use horizon_platform::java_properties::{Properties, date_string, now_millis};
 use horizon_platform::server_files::async_tick::AsyncTick;
+use horizon_platform::server_files::tt20::Tt20;
 use horizon_platform::server_files::biome_regions::BiomeRegions;
 #[cfg(test)]
 use horizon_platform::server_files::biome_regions::MissingRegions;
@@ -181,6 +182,33 @@ enabled = true               # false pauses it and keeps the webhook
 # async_spawn = false               # natural spawning and far despawn checks on helper threads
 # async_random_ticks = false        # experimental: random ticks on helper threads
 #
+# The tt20 mod, built in (easy-horizon): below 20 TPS, timers counted in ticks are shortened so they take
+# about as long as at 20 TPS (docs/easy-tt20.md). Not vanilla's timing, so off. To turn it on (the other
+# keys show tt20's defaults):
+# [tt20]
+# enable = true
+# block_entity_acceleration = false # experimental: block entities tick again for missed ticks
+# block_breaking_acceleration = true
+# eating_acceleration = true
+# potion_effect_acceleration = true
+# fluid_acceleration = true
+# pickup_acceleration = true
+# portal_acceleration = true
+# sleeping_acceleration = true
+# bow_acceleration = true
+# crossbow_acceleration = true
+# random_tickspeed_acceleration = true
+# mob_timer_acceleration = true
+# warden_acceleration = true
+# shrieker_acceleration = true
+# tnt_acceleration = false
+# iframe_acceleration = true
+# item_cooldown_acceleration = true
+# vanilla_lagback = true            # false: a too-quick move is dropped, not sent back (even with enable off)
+# server_watchdog = true            # false: the watchdog never stops a hung server (even with enable off)
+# block_entity_mask_type = "whitelist"
+# block_entity_mask = ["*:*"]
+#
 # A mod may fetch a URL (`http_get`) only when its own manifest asks for it AND its table here lists the host.
 # Nothing is allowed by default. One table per mod id; a host is `name` (port 80 or 443) or `name:port`:
 # [mod_http.some_mod]
@@ -323,6 +351,10 @@ pub struct Config {
     /// Written only when it isn't the default.
     #[serde(default, rename = "async", skip_serializing_if = "AsyncTick::is_default")]
     pub async_tick: AsyncTick,
+    /// `[tt20]` (easy-horizon, docs/easy-tt20.md): the built-in tt20 mod; the game reads it itself.
+    /// Written only when it isn't the default.
+    #[serde(default, skip_serializing_if = "Tt20::is_default")]
+    pub tt20: Tt20,
     /// `[mod_http.<mod id>]` (docs/modding/src/how-to/world/http-requests.md): the hosts a mod may reach with
     /// `http_get`; the game enforces it. Written only when a mod has a table.
     #[serde(default, skip_serializing_if = "ModHttp::is_default")]
@@ -1123,6 +1155,7 @@ impl Config {
         self.prune_chunks.check()?;
         self.entities.check()?;
         self.async_tick.check()?;
+        self.tt20.check()?;
         self.mod_http.check()?;
         self.virtual_operator.check()?;
         if !(1..=3600).contains(&self.proxy.hold_seconds) {
@@ -1436,6 +1469,7 @@ pub fn render(config: &Config) -> String {
         "exploits",
         "regions",
         "async",
+        "tt20",
         "mod_http",
         "proxy",
     ] {

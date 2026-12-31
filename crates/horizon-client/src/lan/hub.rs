@@ -7244,7 +7244,10 @@ impl Hub {
                         } else {
                             blatant_moved_too_quickly(d, moved - expected, packets, g.fall_flying)
                         };
-                        return std::ops::ControlFlow::Break((true, blatant));
+                        // easy-horizon: tt20's `vanilla_lagback = false` drops the move without
+                        // sending the player back.
+                        let resend = horizon_core::tt20::vanilla_lagback();
+                        return std::ops::ControlFlow::Break((resend, blatant));
                     }
                 }
             }

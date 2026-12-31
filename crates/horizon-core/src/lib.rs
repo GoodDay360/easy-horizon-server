@@ -48,6 +48,8 @@ pub mod text;
 pub mod ticker_seq;
 pub mod ticks;
 pub mod trading;
+// easy-horizon: the built-in tt20 (TPS-scaled timers), read by every crate that times something.
+pub mod tt20;
 pub mod use_animation;
 pub mod version;
 

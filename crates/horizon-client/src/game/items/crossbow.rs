@@ -121,7 +121,11 @@ impl Game<'_> {
             random,
             DEFAULT_CROSSBOW_CHARGE_SECONDS,
         );
-        (seconds.max(0.0) * 20.0).floor() as i32
+        // easy-horizon: tt20 charges a crossbow faster below 20 TPS.
+        horizon_core::tt20::ticks(
+            horizon_core::tt20::Part::Crossbow,
+            (seconds.max(0.0) * 20.0).floor() as i32,
+        )
     }
 
     /// `CrossbowItem.getChargingSounds`: a selected set can omit individual sounds.

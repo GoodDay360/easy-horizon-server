@@ -742,7 +742,8 @@ impl Game<'_> {
     /// `getDestroyProgress` replaces the whole rule; it is told vanilla's answer, the
     /// override's `super.getDestroyProgress(...)`.
     pub(super) fn destroy_progress(&mut self, pos: [i32; 3]) -> f32 {
-        self.destroy_progress_parts(pos).0
+        // easy-horizon: tt20 speeds a dig up below 20 TPS.
+        crate::game::tt20::destroy_progress(self.destroy_progress_parts(pos).0)
     }
     /// The part's answer alone, when it answers: `tick_mining` must tell an answered
     /// dig on an unbreakable block (the answer replaces the whole rule, hardness

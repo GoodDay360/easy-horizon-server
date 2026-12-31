@@ -281,7 +281,7 @@ fn save_section(settings: &AsyncTick) -> Result<(), String> {
 
 /// `text` with its `[name]` table (header to the next table header) replaced by `section`, or
 /// with `section` appended when there is none.
-fn replace_section(text: &str, name: &str, section: &str) -> String {
+pub(in crate::game) fn replace_section(text: &str, name: &str, section: &str) -> String {
     let header = format!("[{name}]");
     let lines: Vec<&str> = text.lines().collect();
     let Some(start) = lines.iter().position(|l| l.trim() == header) else {

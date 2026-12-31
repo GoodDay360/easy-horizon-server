@@ -1,10 +1,14 @@
 diff --git a/crates/horizon-client/src/game/interface/dedicated/mod.rs b/crates/horizon-client/src/game/interface/dedicated/mod.rs
-index 7e2e9ea9a6..39dd20db07 100644
+index 7e2e9ea9a6..23b7cc62ed 100644
 --- a/crates/horizon-client/src/game/interface/dedicated/mod.rs
 +++ b/crates/horizon-client/src/game/interface/dedicated/mod.rs
-@@ -215,7 +215,11 @@ impl Watchdog {
+@@ -213,9 +213,14 @@ impl Watchdog {
+             let next = self.next_nanos.load(Ordering::Relaxed);
+             let now = u64::try_from(self.base.elapsed().as_nanos()).unwrap_or(u64::MAX);
              let behind = now.saturating_sub(next);
-             if behind > max {
+-            if behind > max {
++            // easy-horizon: tt20's `server_watchdog = false` never lets it fire.
++            if behind > max && horizon_core::tt20::watchdog() {
                  // ServerWatchdog: the server thread's stack first, while it is still stuck.
 -                let stack = self.server.stack(Duration::from_secs(5));
 +                // easy-horizon: and the Async helpers' stacks, when a parallel phase hangs.
@@ -15,11 +19,21 @@ index 7e2e9ea9a6..39dd20db07 100644
                  let took = format!("{:.2}", behind as f32 / 1e9);
                  let should = format!(
                      "{:.2}",
-@@ -2852,6 +2856,7 @@ impl Game<'_> {
+@@ -2852,6 +2857,8 @@ impl Game<'_> {
          // Load `[entities]` before mod startup hooks and level opens so mods reading or
          // partially overriding spawn limits see `server.toml`'s configured defaults.
          load_entities();
 +        super::async_tick::load_from_server_toml();
++        super::tt20::load_from_server_toml();
          // Apply the ticket policy before the first level restores saved portal tickets.
          self.exploits = load_exploits();
          drop(init_step);
+@@ -3505,6 +3512,8 @@ impl Game<'_> {
+             // subscribed to it, as RemoteSampleLogger.useSample sends it.
+             self.emit_dedicated_tick_sample(began, tick_method);
+             super::health::record_tick(took);
++            // easy-horizon: the built-in tt20's TPS meter, after every tick.
++            super::tt20::on_tick();
+             if let Some(host) = self.lan.as_mut() {
+                 host.hub.anticheat_record_tick_duration(took);
+             }

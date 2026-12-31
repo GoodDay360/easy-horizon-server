@@ -439,7 +439,9 @@ impl PrimedTnt {
                 self.velocity.z * 0.7,
             );
         }
-        self.fuse -= 1;
+        // easy-horizon: tt20 burns the missed ticks off the fuse too (`tnt_acceleration`, off by default).
+        self.fuse = (self.fuse - 1)
+            .saturating_sub(horizon_core::tt20::missed_i32(horizon_core::tt20::Part::Tnt));
         if self.fuse > 0 {
             // PrimedTnt updates immersion after moving and decrementing its
             // fuse; water forgets the fall.

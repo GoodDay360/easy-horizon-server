@@ -882,7 +882,11 @@ impl Behaviours {
         sim.schedule_tick(
             pos,
             block,
-            shriek_ticks.map_or(SHRIEKING_TICKS, |ticks| ticks.clamp(1, 200)),
+            // easy-horizon: tt20 shortens vanilla's shriek below 20 TPS (a mod's length stays).
+            shriek_ticks.map_or(
+                horizon_core::tt20::ticks(horizon_core::tt20::Part::Shrieker, SHRIEKING_TICKS),
+                |ticks| ticks.clamp(1, 200),
+            ),
         );
         sim.level_event(3007, pos, 0);
     }

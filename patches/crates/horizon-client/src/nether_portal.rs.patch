@@ -1,0 +1,15 @@
+diff --git a/crates/horizon-client/src/nether_portal.rs b/crates/horizon-client/src/nether_portal.rs
+index 9e3b3ca029..3e9c11ed2c 100644
+--- a/crates/horizon-client/src/nether_portal.rs
++++ b/crates/horizon-client/src/nether_portal.rs
+@@ -25,6 +25,10 @@ impl Process {
+         if !allowed {
+             return false;
+         }
++        // easy-horizon: tt20 adds the missed ticks to the time in the portal.
++        self.time = self
++            .time
++            .saturating_add(horizon_core::tt20::missed_i32(horizon_core::tt20::Part::Portal));
+         let time = self.time;
+         self.time += 1;
+         time >= transition_time

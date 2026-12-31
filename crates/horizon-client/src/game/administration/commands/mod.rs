@@ -1219,6 +1219,7 @@ impl Game<'_> {
             "difficulty" => self.cmd_difficulty(ctx),
             "tps" => self.cmd_tps(),
             id if id.starts_with("async.") => super::async_tick::run_command(self, id, ctx),
+            id if id.starts_with("tt20.") => super::tt20::run_command(self, id, ctx),
             "mspt" => self.cmd_mspt(),
             "seed" => {
                 let seed = self.level.seed.to_string();

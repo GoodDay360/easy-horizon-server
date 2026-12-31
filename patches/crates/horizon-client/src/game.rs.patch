@@ -1,0 +1,25 @@
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index 46f6a027a5..cc517e7159 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -5367,6 +5367,8 @@ impl Game<'_> {
+     }
+     /// `ItemCooldowns.addCooldown` (a guest also gets the packet).
+     pub(super) fn add_cooldown(&mut self, group: Arc<str>, ticks: i32) {
++        // easy-horizon: tt20 shortens a cooldown below 20 TPS (the guest's packet says the same).
++        let ticks = horizon_core::tt20::ticks(horizon_core::tt20::Part::ItemCooldown, ticks);
+         self.cooldowns.add(Arc::clone(&group), ticks);
+         if self.lan_acting.is_some() {
+             self.guest_cooldowns.push((group, ticks));
+@@ -13612,7 +13614,10 @@ const MAX_SLEEP_TIMER: u32 = 109;
+ // Player.tick: cap the sleeping fade at 100, then fade out over 10 waking ticks.
+ fn tick_sleep_timer(timer: u32, sleeping: bool) -> u32 {
+     if sleeping {
+-        (timer + 1).min(100)
++        // easy-horizon: tt20 adds the missed ticks while asleep.
++        (timer + 1)
++            .saturating_add(horizon_core::tt20::missed(horizon_core::tt20::Part::Sleeping))
++            .min(100)
+     } else if (1..MAX_SLEEP_TIMER).contains(&timer) {
+         timer + 1
+     } else {

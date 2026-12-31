@@ -2806,9 +2806,14 @@ fn finish_base_tick(
     // LivingEntity.baseTick runs tickEffects after the timers count down.
     // Enderman.hurtServer can teleport even when LivingEntity rejects the
     // damage. Settle each attempt before the next effect uses its position or RNG.
-    tick_effects_in_world(m, w.loop_context, level, w.mod_effects, Some(w), |m| {
-        hurt_teleports(m, w, events);
-    });
+    // easy-horizon: tt20 ticks the effects once more for each missed tick, while the mob lives.
+    let mut after_hurt = |m: &mut Mob| hurt_teleports(m, w, events);
+    for again in 0..=horizon_core::tt20::missed(horizon_core::tt20::Part::PotionEffect) {
+        if again > 0 && !m.alive() {
+            break;
+        }
+        tick_effects_in_world(m, w.loop_context, level, w.mod_effects, Some(w), &mut after_hurt);
+    }
     // Entity.applyEffectsFromBlocks runs in LivingEntity.aiStep, after
     // baseTick has counted the fire and the hurt timers down: a fire block or
     // lava ignites to the full 160 / 300 ticks and its hit lands after the
@@ -3050,6 +3055,9 @@ fn ageable_animal_step(
             // ageBoundaryReached runs (a goat's and a hoglin's attack damage, a
             // sulfur cube's size), which the age write used to skip.
             let next = m.extra.age + 1;
+            // easy-horizon: tt20 grows a baby by the missed ticks too, never past 0.
+            let missed = horizon_core::tt20::missed_i32(horizon_core::tt20::Part::MobTimer);
+            let next = if next < 0 { next.saturating_add(missed).min(0) } else { next };
             super::finalize::set_age(m, next, Some(w));
             // setAge at the age boundary: refreshDimensions.
             if m.extra.age >= 0 {
@@ -3067,7 +3075,9 @@ fn ageable_animal_step(
                 }
             }
         } else if m.extra.age > 0 {
-            m.extra.age -= 1;
+            // easy-horizon: tt20 counts a breeding pause down by the missed ticks too, never below 0.
+            let missed = horizon_core::tt20::missed_i32(horizon_core::tt20::Part::MobTimer);
+            m.extra.age = (m.extra.age - 1).saturating_sub(missed).max(0);
         }
     }
     if ageable {

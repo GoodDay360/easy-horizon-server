@@ -25,6 +25,10 @@ impl Process {
         if !allowed {
             return false;
         }
+        // easy-horizon: tt20 adds the missed ticks to the time in the portal.
+        self.time = self
+            .time
+            .saturating_add(horizon_core::tt20::missed_i32(horizon_core::tt20::Part::Portal));
         let time = self.time;
         self.time += 1;
         time >= transition_time

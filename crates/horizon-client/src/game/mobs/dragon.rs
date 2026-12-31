@@ -1236,7 +1236,9 @@ impl Dragon {
             damage = f32::MAX;
         }
         // LivingEntity.hurtServer: within the cooldown only what exceeds the last hit.
-        let window = self.invulnerable > 10;
+        // easy-horizon: tt20 scales the cooldown below 20 TPS (its threshold here, its length below).
+        let window = self.invulnerable as f32
+            > horizon_core::tt20::ticks_f32(horizon_core::tt20::Part::Iframe, 10.0);
         container.record_should_cause_side_effects(!window);
         let mut dealt = if window {
             if damage <= self.last_hurt {
@@ -1270,6 +1272,9 @@ impl Dragon {
         self.last_hurt = damage + container.pre_change();
         self.invulnerable = container.post_attack_invulnerability_ticks();
         if !window {
+            // easy-horizon: tt20 shortens a fresh hit's cooldown below 20 TPS.
+            self.invulnerable =
+                horizon_core::tt20::ticks(horizon_core::tt20::Part::Iframe, self.invulnerable);
             self.hurt_time = 10;
         }
         let full = !window;

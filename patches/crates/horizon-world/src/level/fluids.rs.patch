@@ -1,0 +1,22 @@
+diff --git a/crates/horizon-world/src/level/fluids.rs b/crates/horizon-world/src/level/fluids.rs
+index 9e42d83345..5677fac8ad 100644
+--- a/crates/horizon-world/src/level/fluids.rs
++++ b/crates/horizon-world/src/level/fluids.rs
+@@ -195,9 +195,15 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
+     }
+     /// `Fluid.getTickDelay`.
+     pub(crate) fn fluid_tick_delay(&self, kind: FluidKind, pos: BlockPos) -> i32 {
+-        fluid_tick_delay(kind, self.fast_lava(), || {
++        let delay = fluid_tick_delay(kind, self.fast_lava(), || {
+             kind.mod_fluid().map(|fluid| self.mod_rules(fluid, pos))
+-        })
++        });
++        // easy-horizon: tt20 lets water and lava flow faster below 20 TPS (not a mod's fluid).
++        if kind.mod_fluid().is_some() {
++            delay
++        } else {
++            horizon_core::tt20::ticks(horizon_core::tt20::Part::Fluid, delay)
++        }
+     }
+     fn drop_off(&self, kind: FluidKind, pos: BlockPos) -> i32 {
+         if let Some(fluid) = kind.mod_fluid() {

@@ -1,0 +1,16 @@
+diff --git a/crates/horizon-client/src/lan/hub.rs b/crates/horizon-client/src/lan/hub.rs
+index 052fc5be1e..9cd08f746c 100644
+--- a/crates/horizon-client/src/lan/hub.rs
++++ b/crates/horizon-client/src/lan/hub.rs
+@@ -7244,7 +7244,10 @@ impl Hub {
+                         } else {
+                             blatant_moved_too_quickly(d, moved - expected, packets, g.fall_flying)
+                         };
+-                        return std::ops::ControlFlow::Break((true, blatant));
++                        // easy-horizon: tt20's `vanilla_lagback = false` drops the move without
++                        // sending the player back.
++                        let resend = horizon_core::tt20::vanilla_lagback();
++                        return std::ops::ControlFlow::Break((resend, blatant));
+                     }
+                 }
+             }

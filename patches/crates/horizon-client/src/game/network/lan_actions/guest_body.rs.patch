@@ -1,0 +1,15 @@
+diff --git a/crates/horizon-client/src/game/network/lan_actions/guest_body.rs b/crates/horizon-client/src/game/network/lan_actions/guest_body.rs
+index 9723fc7671..982588fb6b 100644
+--- a/crates/horizon-client/src/game/network/lan_actions/guest_body.rs
++++ b/crates/horizon-client/src/game/network/lan_actions/guest_body.rs
+@@ -206,7 +206,9 @@ impl Game<'_> {
+             let loaded =
+                 !touching_unloaded_chunk(at, body, |x, z| self.world.chunks.contains_key(&(x, z)));
+             if !g.effects.list.is_empty() {
+-                self.as_guest(conn, |game| game.tick_mob_effects());
++                // easy-horizon: tt20 ticks the effects once more for each missed tick.
++                let times = 1 + horizon_core::tt20::missed(horizon_core::tt20::Part::PotionEffect);
++                self.as_guest(conn, |game| (0..times).for_each(|_| game.tick_mob_effects()));
+             }
+             self.as_guest(conn, |game| {
+                 horizon_client::server_impulse::spectator_tick(

@@ -1,0 +1,91 @@
+diff --git a/crates/horizon-client/src/game/blocks/block_entity_ticks.rs b/crates/horizon-client/src/game/blocks/block_entity_ticks.rs
+index 4f102e040f..177f756edd 100644
+--- a/crates/horizon-client/src/game/blocks/block_entity_ticks.rs
++++ b/crates/horizon-client/src/game/blocks/block_entity_ticks.rs
+@@ -667,37 +667,56 @@ impl Game<'_> {
+                 None
+             };
+             let timer = crate::game::native_profile_session::block_entity_timer();
+-            match kind {
+-                // A mod block's template ticker (a furnace burning its fuel and input) is the
+-                // template's own: it waits while the block's mod is off. The slots still run.
+-                _ if suppressed => {}
+-                TickedKind::Hopper => this.tick_hopper(pos),
+-                TickedKind::Crafter => this.tick_crafter(pos),
+-                TickedKind::Jukebox => this.tick_jukebox(pos),
+-                TickedKind::Beacon => this.tick_beacon_at(pos),
+-                TickedKind::CreakingHeart => this.tick_creaking_heart(pos)?,
+-                TickedKind::Spawner => {
+-                    this.tick_spawner(pos)?;
+-                    this.spawner_tick_positions.push(pos);
+-                }
+-                TickedKind::TrialSpawner => {
+-                    this.tick_trial_spawner(pos)?;
+-                    this.trial_spawner_tick_positions.push(pos);
++            // easy-horizon: tt20's `block_entity_acceleration` ticks it once more for each missed
++            // tick, while it is still the same block entity (not a geyser, whose launch is booked).
++            let repeats = if suppressed || matches!(kind, TickedKind::PotentSulfur) {
++                0
++            } else {
++                crate::game::tt20::block_entity_repeats(this, pos)
++            };
++            for again in 0..=repeats {
++                if again > 0
++                    && this
++                        .world
++                        .block_entities
++                        .live_entity(ticker)
++                        .and_then(TickedKind::with_type)
++                        != Some((kind, mod_type))
++                {
++                    break;
+                 }
+-                TickedKind::Vault => this.tick_vault(pos)?,
+-                TickedKind::Beehive => this.tick_beehive(pos),
+-                TickedKind::Furnace => this.tick_furnace(pos)?,
+-                TickedKind::BrewingStand => this.tick_brewing_stand(pos)?,
+-                TickedKind::DaylightDetector => this.tick_daylight_detector(pos),
+-                TickedKind::EndGateway => this.tick_end_gateway(pos),
+-                TickedKind::Campfire => this.tick_campfire(pos)?,
+-                TickedKind::Mod => this.tick_mod_block_entity(pos),
+-                TickedKind::PotentSulfur => {
+-                    this.tick_potent_sulfur(pos, ticker)?;
+-                    // A window that simulates the world itself is its own
+-                    // client; a server's clients tick it on their own.
+-                    if this.options.execution_role.is_client() {
+-                        this.client_tick_potent_sulfur(pos);
++                match kind {
++                    // A mod block's template ticker (a furnace burning its fuel and input) is the
++                    // template's own: it waits while the block's mod is off. The slots still run.
++                    _ if suppressed => {}
++                    TickedKind::Hopper => this.tick_hopper(pos),
++                    TickedKind::Crafter => this.tick_crafter(pos),
++                    TickedKind::Jukebox => this.tick_jukebox(pos),
++                    TickedKind::Beacon => this.tick_beacon_at(pos),
++                    TickedKind::CreakingHeart => this.tick_creaking_heart(pos)?,
++                    TickedKind::Spawner => {
++                        this.tick_spawner(pos)?;
++                        this.spawner_tick_positions.push(pos);
++                    }
++                    TickedKind::TrialSpawner => {
++                        this.tick_trial_spawner(pos)?;
++                        this.trial_spawner_tick_positions.push(pos);
++                    }
++                    TickedKind::Vault => this.tick_vault(pos)?,
++                    TickedKind::Beehive => this.tick_beehive(pos),
++                    TickedKind::Furnace => this.tick_furnace(pos)?,
++                    TickedKind::BrewingStand => this.tick_brewing_stand(pos)?,
++                    TickedKind::DaylightDetector => this.tick_daylight_detector(pos),
++                    TickedKind::EndGateway => this.tick_end_gateway(pos),
++                    TickedKind::Campfire => this.tick_campfire(pos)?,
++                    TickedKind::Mod => this.tick_mod_block_entity(pos),
++                    TickedKind::PotentSulfur => {
++                        this.tick_potent_sulfur(pos, ticker)?;
++                        // A window that simulates the world itself is its own
++                        // client; a server's clients tick it on their own.
++                        if this.options.execution_role.is_client() {
++                            this.client_tick_potent_sulfur(pos);
++                        }
+                     }
+                 }
+             }

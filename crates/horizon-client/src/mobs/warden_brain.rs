@@ -630,7 +630,9 @@ fn find_closest(m: &mut Mob, w: &MobWorld, filter: impl Fn(&Mob, Who) -> bool) -
 pub(super) fn set_dig_cooldown(m: &mut Mob) {
     let mm = mem(m);
     if mm.dig_cooldown.present() {
-        mm.dig_cooldown.set_ttl((), DIGGING_COOLDOWN);
+        // easy-horizon: tt20 shortens it below 20 TPS.
+        let cooldown = horizon_core::tt20::ticks_i64(horizon_core::tt20::Part::Warden, DIGGING_COOLDOWN);
+        mm.dig_cooldown.set_ttl((), cooldown);
     }
 }
 /// `WardenAi.setDisturbanceLocation`: a disturbance outside the world

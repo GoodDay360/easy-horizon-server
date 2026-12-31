@@ -988,7 +988,9 @@ impl ItemEntity {
     /// delay, never below zero, and an infinite delay stays where it is.
     fn tick_pickup_delay(&mut self) {
         if self.pickup_delay > 0 && !self.has_infinite_pickup_delay() {
-            self.pickup_delay -= 1;
+            // easy-horizon: tt20 takes the missed ticks off too (an infinite delay stays).
+            let missed = i64::from(horizon_core::tt20::missed(horizon_core::tt20::Part::Pickup));
+            self.pickup_delay = (self.pickup_delay - 1 - missed).max(0);
         }
     }
     /// `ItemEntity.tick`'s lifetime discard: `age >= 6000`, on the server only.

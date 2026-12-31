@@ -1,0 +1,24 @@
+diff --git a/crates/horizon-client/src/game/items/item_use.rs b/crates/horizon-client/src/game/items/item_use.rs
+index 0023865073..31ef2255b8 100644
+--- a/crates/horizon-client/src/game/items/item_use.rs
++++ b/crates/horizon-client/src/game/items/item_use.rs
+@@ -217,7 +217,9 @@ impl Game<'_> {
+             }
+         };
+         self.native_use_duration(stack, &mut duration);
+-        duration
++        // easy-horizon: tt20 shortens a use below 20 TPS.
++        let bow = info.is_some_and(|i| i.is("minecraft:bow")) || &*stack.item == "minecraft:crossbow";
++        crate::game::tt20::use_duration(bow, duration)
+     }
+     /// Whether `stack` is a mod's item that only a mod uses over time: no
+     /// `consumable`, `blocks_attacks` or kinetic weapon of vanilla's own, and
+@@ -651,6 +653,8 @@ pub(super) fn bow_release_power(has_ammo: bool, charge: i32, canceled: bool) ->
+     }
+     let f = charge as f32 / 20.0;
+     let power = ((f * f + f * 2.0) / 3.0).min(1.0);
++    // easy-horizon: tt20 pulls a bow faster below 20 TPS.
++    let power = crate::game::tt20::bow_power(power);
+     (power >= 0.1).then_some(power)
+ }
+ 
