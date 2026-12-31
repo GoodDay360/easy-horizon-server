@@ -50,7 +50,7 @@ things for people who run a server:
   checks them against the release's checksums, sets them up and runs the server. There is no Java to install
   and no repository to clone. It is built first for small machines, such as a Raspberry Pi on 32-bit Raspberry
   Pi OS.
-- **Mob ticking on more than one core.** The Async mod's parallel entity ticking is built in, so a server with
+- **Mob ticking on more than one core.** Parallel mob ticking is built in, so a server with
   many mobs spreads their turns across the CPU instead of running them all on the server thread. It keeps
   working with mods loaded.
 
@@ -60,15 +60,14 @@ how that works for Async.
 
 ## Parallel mob ticking (Async)
 
-The [Async](https://github.com/AxalotLDev/Async) mod's parallel entity ticking is built into the server, with its
-`/async` commands. It is off by default. To turn it on, add this to `server.toml`, or run `/async config toggle`:
+Parallel mob ticking is built into the server, with its `/async` commands. It is off by default. To turn it on, add this to `server.toml`, or run `/async config toggle`:
 
 ```toml
 [async]
 enable = true
 ```
 
-Mobs take their turns in place on several cores, as in the Java mod, with no copies; each level checks that
+Mobs take their turns in place on several cores, with no copies; each level checks that
 parallel is actually faster on its machine and stays serial where it isn't. Mobs tick in parallel with mods
 loaded too: a mod's hook still runs only on the server thread, which answers each call a helper hands it. That
 covers damage, healing, despawning, target changes, mod effects, mod entity parts and block parts. Only
@@ -285,7 +284,7 @@ files are never published. The server's own copy of Mojang's files comes from Mo
 - [docs/easy-server.md](docs/easy-server.md): the setup in detail, versions and tags, panels, the script's
   tests, the wasm std member, and how to add a platform
   (x86-64 Linux and Windows are one entry each, ready to turn on).
-- [docs/easy-async.md](docs/easy-async.md): the built-in Async mod's `[async]` section and `/async` commands.
+- [docs/easy-async.md](docs/easy-async.md): parallel mob ticking's `[async]` section and `/async` commands.
 - [docs/hosting.md](docs/hosting.md): upstream Horizon's guide to `horizon-server` itself: `server.toml`, the
   console, backups, the web panel.
 
