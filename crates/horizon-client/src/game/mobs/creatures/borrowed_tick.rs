@@ -360,6 +360,7 @@ impl Game<'_> {
                         type_hooked: &mut |kind| {
                             round.each(&kind.id) || template_ticks.hears(kind)
                         },
+                        canceled: &|id| round.canceled(id),
                         doses_due: doses.has_due(),
                     });
                 }
@@ -589,6 +590,8 @@ impl Game<'_> {
                     if !resuming
                         && !retried
                         && mod_api::__private::listened(mod_api::HookId::MobDespawn)
+                        // easy-horizon: a turn ahead asked it already, before the turn.
+                        && !ahead.holds(m.id)
                         && !matches!(
                             m.species(),
                             horizon_client::mobs::Species::Wither

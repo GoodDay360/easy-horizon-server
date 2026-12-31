@@ -1,8 +1,8 @@
 diff --git a/crates/horizon-mod-vocab/src/runtime.rs b/crates/horizon-mod-vocab/src/runtime.rs
-index 1f2431c5f6..6057a7bd99 100644
+index 1f2431c5f6..5cf447f0fe 100644
 --- a/crates/horizon-mod-vocab/src/runtime.rs
 +++ b/crates/horizon-mod-vocab/src/runtime.rs
-@@ -125,9 +125,27 @@ pub(crate) fn installed() -> Option<&'static Installed> {
+@@ -125,9 +125,34 @@ pub(crate) fn installed() -> Option<&'static Installed> {
      if let Some(installed) = TEST_MODS.get() {
          return Some(installed);
      }
@@ -27,10 +27,17 @@ index 1f2431c5f6..6057a7bd99 100644
 +    TEST_EVERY_THREAD.set(installed).is_ok()
 +}
 +
++/// Whether this process's mods were installed for every thread: their parts are then too
++/// (`parts::TEST_PARTS_EVERY_THREAD`). Tests only.
++#[cfg(any(test, feature = "testing"))]
++pub(crate) fn every_thread() -> bool {
++    TEST_EVERY_THREAD.get().is_some()
++}
++
  /// Per-hook "some installed mod subscribes, or a mixin patched it" bits for the production
  /// `listened` fast path: set by `note_patched` at startup and by `install`, which the OnceLock
  /// admits exactly once per process, both before any tick runs. One relaxed load answers `listened` with no OnceLock read and no pointer chase
-@@ -285,6 +303,27 @@ pub(crate) fn listened(hook: generated::HookId) -> bool {
+@@ -285,6 +310,27 @@ pub(crate) fn listened(hook: generated::HookId) -> bool {
      }
  }
  

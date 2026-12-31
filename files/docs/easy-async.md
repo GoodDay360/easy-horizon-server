@@ -58,20 +58,28 @@ waits for the helpers, so the call doesn't wait for the pass to end. For the cal
 same level as in a serial turn: the level's real attachments, the entities' attachments, the world
 epoch. A hook nobody listens to costs the helper one check, as in a serial turn.
 
-The hooks a turn reaches that are handed over this way: incoming, pre and post damage, knockback,
-healing and the other damage hooks, the loop-context hooks, and the mob hooks for anger, griefing and
-visibility. Deaths, drops, experience, spawns and joins fire after the turns, on the server thread, as
-before.
+The hooks a turn reaches that are handed over this way:
 
-A few hooks aren't handed over yet. While a mod listens to one of them, its level's passes stay serial,
-and `/async stats` names the hook:
+- incoming, pre and post damage, knockback, healing and the other damage hooks
+- the loop-context hooks (drowning, falling, jumping, speeds, fluid flow, teleports, trampling)
+- the mob hooks for anger, griefing, visibility, target changes and `can_entity_destroy`
+- the despawn event, asked before the turn as in a serial tick
+- a mod effect's tick and its expiry
+- a mod's entity parts: their goals and behaviors run on the server thread
+- block parts a mob's movement reaches: step on, fall on, bounce, inside, friction, speed and jump
+  factors, ladders, sounds and path types
 
-- target changes (`living_change_target`) and breathing (`living_breathe`)
-- despawning and `can_continue_sleeping`
-- a mod effect's tick (`apply_effect_tick`)
-- block hooks a mob's movement reaches (step on, fall on, bounce, inside, friction, speed and jump
-  factors, ladders, sounds, path types, `can_entity_destroy`)
-- a mod's entity parts, and a mixin on the mob turn
+For the block parts, the helpers borrow the server thread's block state table, which never changes
+during a pass, and ask the server thread once per block which parts listen to it. The landings and
+contacts a turn leaves for the end of its batch are queued back at the mob's place in the tick, in
+the same order as a serial tick. `can_continue_sleeping` is asked before the pass, with the pre-tick
+events. Deaths, drops, experience, spawns and joins fire after the turns, on the server thread, as
+before. A mob whose tick a mod cancels in the pre-tick event takes no turn at all.
+
+One hook can't be handed over: `living_breathe`. Every living mob reaches it each tick, and the game
+answers it in a transaction that needs the whole game, which can't be lent while other mobs tick.
+While a mod listens to it, its level's passes stay serial, and `/async stats` names it. A native
+mod's mixin on the mob turn keeps the passes serial too.
 
 ### What stays serial
 

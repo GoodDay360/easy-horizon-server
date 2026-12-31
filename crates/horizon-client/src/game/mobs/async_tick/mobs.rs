@@ -32,9 +32,12 @@
 //! game's own damage hooks, the world epoch, the entity attachments and the block registries, and a
 //! hook run for a helper gets the level's real attachments swapped in for the call ([`OwnerState`]);
 //! the AI's `MobHooks` answers and the mob effect ticks come from the game itself
-//! ([`ProxyMobHooks`], [`ProxyModEffects`]). A pass stays serial
-//! only while a mod listens to a hook whose path isn't routed that way yet ([`SERIAL_HOOKS`], part
-//! hooks of blocks in [`SERIAL_SCOPED_HOOKS`], entity parts).
+//! ([`ProxyMobHooks`], [`ProxyModEffects`]), and so do the goal host a mod's entity parts and event
+//! views read, the despawn event before a turn, and the block contacts' level (`owner_calls.rs`).
+//! A block part's gate and dispatch reach the server thread on their own: the helpers borrow the
+//! server thread's block state index for the pass, and ask it which parts listen
+//! (`horizon_gameplay::api_values::block_state::easy`). A pass stays serial only while a mod
+//! listens to `living_breathe` ([`SERIAL_HOOKS`]).
 //! Kept serial as well, as Async keeps them on the main thread: the synchronized types and mod types
 //! not on the compatible list, riders and vehicles, a player's mount, foxes (their meal needs the
 //! game), shulkers and mannequins; and whole passes while a mod watches entity sections, during a
@@ -86,75 +89,35 @@ fn fold_cost(turns: usize, nanos: u64) {
 /// The Java mod's task size: a part of the pass's turns takes about this long.
 const TARGET_PART_NANOS: f64 = 250_000.0;
 
-/// The hooks a mob's turn can reach whose path isn't routed to the server thread with a serial
-/// turn's state yet, each with its name for `/async stats`: while a mod listens to one, the pass is
-/// serial. Upstream's own list of the hooks a turn reaches is `MOB_TURN` (and `MOB_TURN_QUEUED`) in
-/// `horizon-mod-api-gen/src/staged.rs`; the routed ones are left out here:
+/// The hooks a mob's turn can reach that can't be answered while other turns run, each with its
+/// name for `/async stats`: while a mod listens to one, the pass is serial. Upstream's own list of
+/// the hooks a turn reaches is `MOB_TURN` (and `MOB_TURN_QUEUED`) in
+/// `horizon-mod-api-gen/src/staged.rs`; every other one is answered on the server thread:
 /// - the damage family (`living_incoming_damage`, `_damage_pre`, `_damage_post`, `_knockback`, the
 ///   invulnerability check, totems, death protection, shields): [`TURN_DAMAGE`];
 /// - the hooks a turn asks through the loop context (`living_heal`, `_drown`, `_fall`, `_jump`,
 ///   `_jump_velocity`, `_jump_power`, `_speed`, `_flying_speed`, `ender_entity_teleport`,
-///   `fluid_flow`, `farmland_trample`): their host is the context alone, the same on any thread;
-/// - `enderman_anger`, `entity_mob_griefing`, `living_visibility`: [`ProxyMobHooks`];
-/// - a mod effect's own tick and `mob_effect_expired`: [`ProxyModEffects`];
+///   `fluid_flow`, `farmland_trample`) and every block part's (`friction`, the speed and jump
+///   factors, ladders, sounds, `step_on`, `block_step_on`, `fall_on`, `bounce_on`,
+///   `entity_inside`, path types): their dispatch goes through the relay slot, their gates through
+///   the borrowed block state index, and the contacts that get the turn's level through
+///   `owner_calls::contact_hooks`;
+/// - `enderman_anger`, `entity_mob_griefing`, `living_visibility`, `living_change_target`,
+///   `can_entity_destroy`: [`ProxyMobHooks`];
+/// - a mod effect's own tick, `apply_effect_tick` and `mob_effect_expired`: [`ProxyModEffects`]
+///   (a mob carrying a mod effect ticks serially besides);
+/// - a mod entity part's goals and behaviors: `owner_calls::ProxyGoalHost`;
+/// - `mob_despawn`: `owner_calls::despawn_event`, before the turn, as the loop asks it;
+/// - `can_continue_sleeping`: asked before the pass, with the pre-tick events;
 /// - what the game fires after the turns, on the server thread (deaths, loot, death messages, and
 ///   the taming, baby and block-breaking a turn leaves to events).
-/// Kept serial: target changes (their event view may read the game's goal host), breathing (a
-/// turn's own `Mob::tick` takes vanilla's answer where the loop would pause for the mod), a mod
-/// block's step-on (generated code builds its host), despawning and sleeping (asked by the loop
-/// before the turn), `apply_effect_tick` (the loop's view lends the goal host while a mod answers it, and a helper's has none),
-/// and every part hook of blocks ([`SERIAL_SCOPED_HOOKS`]).
-const SERIAL_HOOKS: &[(mod_api::HookId, &str)] = &[
-    (mod_api::HookId::LivingChangeTarget, "living_change_target"),
-    (mod_api::HookId::LivingBreathe, "living_breathe"),
-    (mod_api::HookId::BlockStepOn, "block_step_on"),
-    (mod_api::HookId::MobDespawn, "mob_despawn"),
-    (mod_api::HookId::CanContinueSleeping, "can_continue_sleeping"),
-    (mod_api::HookId::ApplyEffectTick, "apply_effect_tick"),
-    (mod_api::HookId::StepOn, "step_on"),
-    (mod_api::HookId::FallOn, "fall_on"),
-    (mod_api::HookId::BounceOn, "bounce_on"),
-    (mod_api::HookId::EntityInside, "entity_inside"),
-    (mod_api::HookId::Friction, "friction"),
-    (mod_api::HookId::BlockSpeedFactor, "block_speed_factor"),
-    (mod_api::HookId::BlockJumpFactor, "block_jump_factor"),
-    (mod_api::HookId::IsLadder, "is_ladder"),
-    (
-        mod_api::HookId::MakesOpenTrapdoorAboveClimbable,
-        "makes_open_trapdoor_above_climbable",
-    ),
-    (mod_api::HookId::SoundType, "sound_type"),
-    (mod_api::HookId::SoundTypeV2, "sound_type_v2"),
-    (mod_api::HookId::BlockPathType, "block_path_type"),
-    (mod_api::HookId::AdjacentBlockPathType, "adjacent_block_path_type"),
-    (mod_api::HookId::CanEntityDestroy, "can_entity_destroy"),
-];
-
-/// The part hooks of blocks a turn asks (through `block_listens` and the blocks' part tables, which
-/// a helper thread doesn't hold): while a mod's block part answers one, the pass is serial.
-const SERIAL_SCOPED_HOOKS: &[(mod_api::HookId, &str)] = &[
-    (mod_api::HookId::StepOn, "step_on"),
-    (mod_api::HookId::FallOn, "fall_on"),
-    (mod_api::HookId::BounceOn, "bounce_on"),
-    (mod_api::HookId::EntityInside, "entity_inside"),
-    (mod_api::HookId::Friction, "friction"),
-    (mod_api::HookId::BlockSpeedFactor, "block_speed_factor"),
-    (mod_api::HookId::BlockJumpFactor, "block_jump_factor"),
-    (mod_api::HookId::IsLadder, "is_ladder"),
-    (
-        mod_api::HookId::MakesOpenTrapdoorAboveClimbable,
-        "makes_open_trapdoor_above_climbable",
-    ),
-    (mod_api::HookId::SoundType, "sound_type"),
-    (mod_api::HookId::SoundTypeV2, "sound_type_v2"),
-    (mod_api::HookId::BlockPathType, "block_path_type"),
-    (mod_api::HookId::AdjacentBlockPathType, "adjacent_block_path_type"),
-    (mod_api::HookId::CanEntityDestroy, "can_entity_destroy"),
-];
+/// Kept serial: `living_breathe`. Every living mob reaches it each tick, and the game answers it in a
+/// transaction over the whole game, mutable, which can't be lent while other turns run.
+const SERIAL_HOOKS: &[(mod_api::HookId, &str)] =
+    &[(mod_api::HookId::LivingBreathe, "living_breathe")];
 
 /// Why the installed mods keep the whole pass serial, if they do (module docs): a hook in
-/// [`SERIAL_HOOKS`] listened, a part hook in [`SERIAL_SCOPED_HOOKS`] registered, entity parts (their
-/// goals run in the turn), or a native mod's mixin in mob turns (the build's `HORIZON_MOB_TURN`).
+/// [`SERIAL_HOOKS`] listened, or a native mod's mixin in mob turns (the build's `HORIZON_MOB_TURN`).
 fn mods_keep_serial() -> Option<SerialReason> {
     if option_env!("HORIZON_MOB_TURN") == Some("hooked") {
         return Some(SerialReason::MobTurnMixin);
@@ -167,15 +130,6 @@ fn mods_keep_serial() -> Option<SerialReason> {
         .find(|&&(hook, _)| mod_api::__private::listened(hook))
     {
         return Some(SerialReason::Hook(name));
-    }
-    if let Some(&(_, name)) = SERIAL_SCOPED_HOOKS
-        .iter()
-        .find(|&&(hook, _)| mod_api::__private::has_scoped_hook(hook))
-    {
-        return Some(SerialReason::Hook(name));
-    }
-    if mod_api::__private::has_entity_parts() {
-        return Some(SerialReason::EntityParts);
     }
     None
 }
@@ -202,7 +156,7 @@ static GAME_DAMAGE_HOOKS: std::sync::OnceLock<DamageHooks> = std::sync::OnceLock
 /// A hit's hook `call`, with its level, run on the server thread: with the lent level's attachments
 /// swapped into the hit's level for the call (and back after, a panic included, so a mod's level data
 /// is never lost), and the game's own damage hooks.
-fn on_owner<R>(level: DamageLevel<'_>, call: impl FnOnce(&DamageHooks, DamageLevel<'_>) -> R) -> R {
+pub(super) fn on_owner<R>(level: DamageLevel<'_>, call: impl FnOnce(&DamageHooks, DamageLevel<'_>) -> R) -> R {
     horizon_threads::relay::call_on_owner(move || {
         let mut level = level;
         let mut call = Some(call);
@@ -400,6 +354,9 @@ impl horizon_client::mobs::MobHooks for ProxyMobHooks<'_, '_> {
         is_brain: bool,
         target: Option<Who>,
     ) -> horizon_client::mobs::TargetChange {
+        if !mod_api::__private::listened(mod_api::HookId::LivingChangeTarget) {
+            return horizon_client::mobs::TargetChange::Set(target);
+        }
         horizon_threads::relay::call_on_owner(|| {
             self.game
                 .get()
@@ -462,11 +419,14 @@ impl horizon_client::mobs::ModEffectTicks for ProxyModEffects<'_, '_> {
     }
 }
 
-/// The game's answers a turn ahead asks for, each on the server thread: the AI's mob hooks where
-/// the loop's view has them, and the mob effect ticks.
+/// The game's answers a turn ahead asks for, each on the server thread: the AI's mob hooks, the mob
+/// effect ticks and the goal host where the loop's view has them, and the game for the despawn
+/// event.
 struct Proxies<'a, 'g> {
     mob_hooks: Option<ProxyMobHooks<'a, 'g>>,
     mod_effects: Option<ProxyModEffects<'a, 'g>>,
+    goal_host: Option<super::owner_calls::ProxyGoalHost<'a, 'g>>,
+    game: horizon_threads::relay::OwnerOnly<'a, Game<'g>>,
 }
 
 /// Why a pass stayed serial, for `/async stats`.
@@ -474,10 +434,8 @@ struct Proxies<'a, 'g> {
 pub(in crate::game) enum SerialReason {
     /// Fewer than two threads.
     OneThread,
-    /// A mod listens to this hook, whose path isn't routed yet ([`SERIAL_HOOKS`]).
+    /// A mod listens to this hook, which can't be answered while other turns run ([`SERIAL_HOOKS`]).
     Hook(&'static str),
-    /// A mod gives entities parts (their goals run in the turn).
-    EntityParts,
     /// A native mod's mixin runs in mob turns.
     MobTurnMixin,
     /// A mod watches entity sections.
@@ -501,8 +459,9 @@ impl SerialReason {
     pub(in crate::game) fn describe(self) -> String {
         match self {
             Self::OneThread => "only one thread is configured".to_owned(),
-            Self::Hook(name) => format!("a mod listens to {name}, which can't run in parallel yet"),
-            Self::EntityParts => "a mod gives entities parts".to_owned(),
+            Self::Hook(name) => {
+                format!("a mod listens to {name}, which needs the whole game in the middle of a turn")
+            }
             Self::MobTurnMixin => "a native mod's mixin runs in mob turns".to_owned(),
             Self::Sections => "a mod watches entity sections".to_owned(),
             Self::CloudDoses => "a lingering potion cloud doses mobs".to_owned(),
@@ -569,6 +528,9 @@ pub(in crate::game) struct Pass<'p, 'w, 'l> {
     /// (`TickRound::each`) or a template's `general_entity_tick`. Such a type ticks serially,
     /// as Async keeps modded entities on the main thread; the other types stay parallel.
     pub type_hooked: &'p mut dyn FnMut(&std::sync::Arc<horizon_client::mobs::MobType>) -> bool,
+    /// Whether a mod's pre-tick event canceled this mob's tick this pass (`TickRound::canceled`):
+    /// the loop then leaves it as it is, so no turn may run ahead for it.
+    pub canceled: &'p dyn Fn(u32) -> bool,
     /// A lingering cloud doses mobs between their turns this pass.
     pub doses_due: bool,
 }
@@ -641,6 +603,8 @@ pub(in crate::game) struct Done {
     at: (i32, i32),
     nanos: u64,
     panic: Option<Box<dyn Any + Send>>,
+    /// The contacts the turn left for its batch's end, queued again at the mob's place in the loop.
+    contacts: Vec<horizon_client::block_contact::Pending>,
 }
 
 /// What a job works out for its mob.
@@ -762,8 +726,11 @@ impl Ahead {
             switched,
             nanos,
             panic,
+            contacts,
             ..
         } = done;
+        // Where a serial turn would have queued them, a panicked one's included.
+        super::owner_calls::give_back(contacts);
         if let Some(payload) = panic {
             return Err(payload);
         }
@@ -1085,6 +1052,12 @@ impl Game<'_> {
             mod_effects: pass.base.mod_effects.is_some().then(|| ProxyModEffects {
                 game: horizon_threads::relay::OwnerOnly::new(self),
             }),
+            goal_host: pass.base.goal_host.is_some().then(|| {
+                super::owner_calls::ProxyGoalHost {
+                    game: horizon_threads::relay::OwnerOnly::new(self),
+                }
+            }),
+            game: horizon_threads::relay::OwnerOnly::new(self),
         };
         // Each job's mob, lent mutably and once: the list's slots are taken one by one.
         let mut slots: Vec<Option<&mut Mob>> = pass.mobs.iter_mut().map(Some).collect();
@@ -1173,6 +1146,7 @@ impl Game<'_> {
                     .iter()
                     .any(|e| horizon_client_core::potions::is_mod_effect(e.id))
                 || (pass.type_hooked)(&m.kind)
+                || (pass.canceled)(m.id)
             {
                 continue;
             }
@@ -1183,7 +1157,10 @@ impl Game<'_> {
             if !(pass.ticking)(bx, bz) {
                 // In the tick list but past the simulation distance: the loop only checks
                 // despawning (#20587), which Async's async spawn shares out too.
-                if settings.async_spawn {
+                // While a mod listens to `mob_despawn`, the loop asks it before the check.
+                if settings.async_spawn
+                    && !mod_api::__private::listened(mod_api::HookId::MobDespawn)
+                {
                     let peaceful = self.world.health_rules.difficulty
                         == horizon_world::food::Difficulty::Peaceful;
                     jobs.push(Job {
@@ -1374,9 +1351,13 @@ fn run_jobs<'w>(
     let lookup = HostLookup(host_uuid);
     let caller = std::thread::current().id();
     let nanos = AtomicU64::new(0);
+    // The server thread's block state index, lent to the helpers for their parts: immutable, so they
+    // convert states and route block parts as this thread does (`block_state::easy`).
+    let index = crate::game::api_values::block_state::current().ok();
     // One part of the items, on whichever thread takes it. What a turn reads from its thread (the
-    // level, the TNT rule) is set for the part and put back after it, so nothing of it stays on a
-    // pool thread for another phase; upstream's mob lanes set the same (`mob_islands.rs`).
+    // level, the TNT rule, the block state index) is set for the part and put back after it, so
+    // nothing of it stays on a pool thread for another phase; upstream's mob lanes set the same
+    // (`mob_islands.rs`).
     let part = |part: &mut [Item<'_>]| {
         // Listed for the watchdog's hang report while a helper works on it.
         let _watch = (std::thread::current().id() != caller).then(super::watch_helper);
@@ -1384,7 +1365,12 @@ fn run_jobs<'w>(
         diag::saw_thread();
         let before = horizon_client::mobs::sulfur_cube::tnt_explodes();
         horizon_client::mobs::sulfur_cube::set_tnt_explodes(tnt);
-        horizon_client::block_contact::in_level(level, || {
+        let own_index = if std::thread::current().id() == caller {
+            None
+        } else {
+            Some(index.clone())
+        };
+        let mut run_part = || horizon_client::block_contact::in_level(level, || {
             let selection = players.as_ref().and_then(|(players, credits)| {
                 PlayerSelection::new(players.clone(), None).map(|s| s.with_credits(credits.clone()))
             });
@@ -1421,6 +1407,10 @@ fn run_jobs<'w>(
                 );
             }
         });
+        match own_index {
+            Some(index) => horizon_gameplay::api_values::block_state::easy::lend(index, run_part),
+            None => run_part(),
+        }
         horizon_client::mobs::sulfur_cube::set_tnt_explodes(before);
     };
     // The game's persistent `tick-helper` pool, as the Java mod keeps one pool for the server's life:
@@ -1460,7 +1450,30 @@ fn turn_in_place<'w>(
     let at = (m.position.x.floor() as i32, m.position.z.floor() as i32);
     let mut events = Vec::new();
     let mut switched = None;
-    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // The pass's tick-start view, which every view a turn ahead builds reads.
+    macro_rules! lend {
+        ($w:expr) => {{
+            let w = $w;
+            w.others = pass.snapshot;
+            w.others_grid = Some(pass.grid);
+            w.others_index = Some(pass.index);
+            w.others_villagers = Some(pass.villagers);
+            w.village = Some(pass.village);
+            w.species_slots = Some(pass.species_slots);
+            w.others_solid = Some(pass.solid);
+            w.who_lookup = Some(lookup);
+        }};
+    }
+    let (run, contacts) = super::owner_calls::turn_contacts(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // `MobDespawnEvent` first, against the loop's own view for it: the level's player.
+        if mod_api::__private::listened(mod_api::HookId::MobDespawn) {
+            let mut w = rebuild();
+            lend!(&mut w);
+            w.mob_hooks = proxies.mob_hooks.as_ref().map(|h| h as _);
+            w.mod_effects = proxies.mod_effects.as_ref().map(|e| e as _);
+            w.goal_host = proxies.goal_host.as_ref().map(|g| g as _);
+            super::owner_calls::despawn_event(proxies.game, m, &w, pass.epoch);
+        }
         super::super::inventory_tick::equipment_inventory_tick(
             pass.world,
             pass.facts,
@@ -1468,13 +1481,7 @@ fn turn_in_place<'w>(
             &mut m.extra.equipment,
         );
         let mut w = rebuild();
-        w.others = pass.snapshot;
-        w.others_grid = Some(pass.grid);
-        w.others_index = Some(pass.index);
-        w.others_villagers = Some(pass.villagers);
-        w.village = Some(pass.village);
-        w.species_slots = Some(pass.species_slots);
-        w.others_solid = Some(pass.solid);
+        lend!(&mut w);
         w.difficulty = job.difficulty;
         w.nearest_player = job.nearest_player;
         w.player = match job.conn {
@@ -1486,12 +1493,14 @@ fn turn_in_place<'w>(
                 .map(|g| g.1.clone()),
         };
         w.player_identity = job.identity;
-        w.who_lookup = Some(lookup);
         if let Some(hooks) = &proxies.mob_hooks {
             w.mob_hooks = Some(hooks);
         }
         if let Some(effects) = &proxies.mod_effects {
             w.mod_effects = Some(effects);
+        }
+        if let Some(host) = &proxies.goal_host {
+            w.goal_host = Some(host);
         }
         let tick_selection = match (selection, job.identity) {
             (Some(selection), Some((_, entity_id))) if selection.reset(entity_id, job.pinned) => {
@@ -1532,7 +1541,7 @@ fn turn_in_place<'w>(
             switched = Some(player.connection);
         }
         kept
-    }));
+    })));
     match run {
         Ok(kept) => Done {
             events,
@@ -1541,6 +1550,7 @@ fn turn_in_place<'w>(
             at,
             nanos: 0,
             panic: None,
+            contacts,
         },
         // The loop takes its panic path for it, as for a serial turn's panic; what the turn sent
         // before it panicked goes with it.
@@ -1551,6 +1561,7 @@ fn turn_in_place<'w>(
             at,
             nanos: 0,
             panic: Some(payload),
+            contacts,
         },
     }
 }
@@ -1578,6 +1589,7 @@ fn despawn_in_place<'w>(
         at,
         nanos: 0,
         panic,
+        contacts: Vec::new(),
     }
 }
 

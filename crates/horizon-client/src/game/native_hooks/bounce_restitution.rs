@@ -34,6 +34,9 @@ const RESTITUTION_HOOKS: horizon_client::block_contact::RestitutionHooks =
 /// Bind the block contacts and the bounce restitution the simulation reports to the block
 /// parts; the first binding stays.
 pub(in crate::game) fn install_block_contact_hooks() {
-    let _ = horizon_client::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-    let _ = horizon_client::block_contact::RESTITUTION_HOOKS.set(RESTITUTION_HOOKS);
+    // easy-horizon: Async's turns hand the parts that get a level to the server thread.
+    let _ = horizon_client::block_contact::HOOKS
+        .set(crate::game::async_tick::contact_hooks(BLOCK_CONTACT_HOOKS));
+    let _ = horizon_client::block_contact::RESTITUTION_HOOKS
+        .set(crate::game::async_tick::restitution_hooks(RESTITUTION_HOOKS));
 }

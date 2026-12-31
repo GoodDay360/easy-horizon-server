@@ -17,6 +17,9 @@
 mod commands;
 pub(in crate::game) mod choose;
 pub(in crate::game) mod mobs;
+mod owner_calls;
+/// The block contact hooks a turn ahead hands its level's parts through (`owner_calls.rs`).
+pub(in crate::game) use owner_calls::{contact_hooks, restitution_hooks};
 pub(in crate::game) mod stats;
 #[cfg(test)]
 mod mod_tests;

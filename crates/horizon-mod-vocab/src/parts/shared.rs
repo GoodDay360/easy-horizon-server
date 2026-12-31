@@ -214,6 +214,10 @@ thread_local! {
     pub(crate) static TEST_PART_LOOKUPS: Cell<usize> = const { Cell::new(0) };
 }
 pub(crate) static NO_PARTS: LazyLock<Parts> = LazyLock::new(Parts::default);
+// easy-horizon (Async): the parts of mods installed for every thread
+// (`runtime::install_for_every_thread`), which helper threads see as a server's. Tests only.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) static TEST_PARTS_EVERY_THREAD: OnceLock<&'static Installed> = OnceLock::new();
 
 /// The validity context travels with the owning game's lookup table.
 pub(crate) struct GamePartsLookup {
@@ -231,6 +235,10 @@ thread_local! {
 pub(crate) fn installed() -> Option<&'static Installed> {
     #[cfg(any(test, feature = "testing"))]
     if let Some(installed) = TEST_PARTS.get() {
+        return Some(installed);
+    }
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(installed) = TEST_PARTS_EVERY_THREAD.get() {
         return Some(installed);
     }
     INSTALLED.get()

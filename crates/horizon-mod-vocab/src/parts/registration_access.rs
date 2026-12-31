@@ -114,7 +114,14 @@ pub fn install_input(input: super::installation::InstalledInput) {
         }
     }
     #[cfg(any(test, feature = "testing"))]
-    TEST_PARTS.set(Some(Box::leak(Box::new(installed))));
+    {
+        let installed: &'static Installed = Box::leak(Box::new(installed));
+        TEST_PARTS.set(Some(installed));
+        // easy-horizon (Async): every thread's, as the mods are.
+        if crate::runtime::every_thread() {
+            let _ = super::shared::TEST_PARTS_EVERY_THREAD.set(installed);
+        }
+    }
     #[cfg(not(any(test, feature = "testing")))]
     if INSTALLED.set(installed).is_err() {
         log::warn!("Mod parts already installed; keeping the first table");

@@ -1,5 +1,5 @@
 diff --git a/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs b/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs
-index 30f4f07db6..baf7fbc8a0 100644
+index 30f4f07db6..0434b84066 100644
 --- a/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs
 +++ b/crates/horizon-client/src/game/mobs/creatures/borrowed_tick.rs
 @@ -219,6 +219,8 @@ impl Game<'_> {
@@ -11,7 +11,7 @@ index 30f4f07db6..baf7fbc8a0 100644
          loop {
              let mut pause: Option<TickPause> = None;
              let mut retry_rider = None;
-@@ -331,6 +333,36 @@ impl Game<'_> {
+@@ -331,6 +333,37 @@ impl Game<'_> {
                  let mut cached_moon: Vec<(u16, Option<f32>)> = Vec::new();
                  // The clock every difficulty of this borrow of the level reads.
                  let overworld_clock = self.named_clock_time("minecraft:overworld");
@@ -42,13 +42,14 @@ index 30f4f07db6..baf7fbc8a0 100644
 +                        type_hooked: &mut |kind| {
 +                            round.each(&kind.id) || template_ticks.hears(kind)
 +                        },
++                        canceled: &|id| round.canceled(id),
 +                        doses_due: doses.has_due(),
 +                    });
 +                }
                  while cursor < original_len {
                      let slot = cursor;
                      horizon_client::mobs::load_ahead(&mobs, &snapshot, slot);
-@@ -383,6 +415,9 @@ impl Game<'_> {
+@@ -383,6 +416,9 @@ impl Game<'_> {
                          }
                      }
                      let m = &mut mobs[i];
@@ -58,7 +59,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                      let retried = retried_rider.take() == Some(m.id);
                      if blocked.contains(&m.id) {
                          cursor += 1;
-@@ -390,7 +425,7 @@ impl Game<'_> {
+@@ -390,7 +426,7 @@ impl Game<'_> {
                          resume_breathing = None;
                          continue;
                      }
@@ -67,7 +68,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                          keep[slot] = false;
                          // Removed before its tick (frog `RemoveKilled`, bucket
                          // capture, conversion): any kill already consumed its
-@@ -404,7 +439,8 @@ impl Game<'_> {
+@@ -404,7 +440,8 @@ impl Game<'_> {
                          cursor += 1;
                          continue;
                      }
@@ -77,7 +78,16 @@ index 30f4f07db6..baf7fbc8a0 100644
                      let each_mob = round.each(&m.kind.id);
                      if each_mob
                          && !resuming
-@@ -636,12 +672,15 @@ impl Game<'_> {
+@@ -553,6 +590,8 @@ impl Game<'_> {
+                     if !resuming
+                         && !retried
+                         && mod_api::__private::listened(mod_api::HookId::MobDespawn)
++                        // easy-horizon: a turn ahead asked it already, before the turn.
++                        && !ahead.holds(m.id)
+                         && !matches!(
+                             m.species(),
+                             horizon_client::mobs::Species::Wither
+@@ -636,12 +675,15 @@ impl Game<'_> {
                          cached_difficulty = None;
                          let peaceful = self.world.health_rules.difficulty
                              == horizon_world::food::Difficulty::Peaceful;
@@ -99,7 +109,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                              keep[slot] = true;
                          } else {
                              keep[slot] = false;
-@@ -693,8 +732,11 @@ impl Game<'_> {
+@@ -693,8 +735,11 @@ impl Game<'_> {
                              difficulty
                          }
                      };
@@ -113,7 +123,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                          // LivingEntity.baseTick: lastHurtMob is a live object,
                          // not the selected opponent or the last damage source.
                          // Check the live mob list rather than the tick-start
-@@ -716,7 +758,7 @@ impl Game<'_> {
+@@ -716,7 +761,7 @@ impl Game<'_> {
                          }
                      }
                      let m = &mut mobs[i];
@@ -122,7 +132,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                          // LivingEntity.aiStep -> EntityEquipment.tick, before movement.
                          super::super::inventory_tick::equipment_inventory_tick(
                              &self.world,
-@@ -789,7 +831,7 @@ impl Game<'_> {
+@@ -789,7 +834,7 @@ impl Game<'_> {
                          let writes = &path_writes[processed_writes..];
                          let changes = horizon_client::mobs::collision_changes(&w, writes);
                          horizon_client::mobs::blocks_changed(m, &w, &changes);
@@ -131,7 +141,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                          horizon_client::mobs::blocks_changed(m, &w, &path_changes);
                      }
                      let credit_expiring = if resuming {
-@@ -816,6 +858,8 @@ impl Game<'_> {
+@@ -816,6 +861,8 @@ impl Game<'_> {
                      } else {
                          super::super::tick_profile::start_mob(&mobs[i].kind, pos)
                      };
@@ -140,7 +150,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                      let run_tick = || {
                          if resuming {
                              resuming = false;
-@@ -851,8 +895,12 @@ impl Game<'_> {
+@@ -851,8 +898,12 @@ impl Game<'_> {
                              )
                          }
                      };
@@ -155,7 +165,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                              Ok(progress) => progress,
                              Err(payload) => {
                                  mobs[i].despawn = mod_api::Despawn::default();
-@@ -1053,6 +1101,8 @@ impl Game<'_> {
+@@ -1053,6 +1104,8 @@ impl Game<'_> {
                      snapshot[slot].alive &= kept;
                      snapshot[slot].removed |= !kept;
                      grid.update(slot, snapshot[slot].bounds);
@@ -164,7 +174,7 @@ index 30f4f07db6..baf7fbc8a0 100644
                      horizon_client::mobs::apply_brain_events(
                          &mut mobs,
                          &mut level,
-@@ -1084,6 +1134,8 @@ impl Game<'_> {
+@@ -1084,6 +1137,8 @@ impl Game<'_> {
              // No MobWorld, DamageLevel or navigation loan crosses this boundary.
              // The callback sees the real owning rows and level RNG/attachments,
              // and its writes are the state the continuation will resume from.

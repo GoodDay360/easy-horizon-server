@@ -146,6 +146,13 @@ pub(crate) fn install_for_every_thread(mods: Mods) -> bool {
     TEST_EVERY_THREAD.set(installed).is_ok()
 }
 
+/// Whether this process's mods were installed for every thread: their parts are then too
+/// (`parts::TEST_PARTS_EVERY_THREAD`). Tests only.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn every_thread() -> bool {
+    TEST_EVERY_THREAD.get().is_some()
+}
+
 /// Per-hook "some installed mod subscribes, or a mixin patched it" bits for the production
 /// `listened` fast path: set by `note_patched` at startup and by `install`, which the OnceLock
 /// admits exactly once per process, both before any tick runs. One relaxed load answers `listened` with no OnceLock read and no pointer chase

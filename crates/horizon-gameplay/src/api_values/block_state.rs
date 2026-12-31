@@ -12,6 +12,9 @@ pub struct Index {
 thread_local! {
     static INDEX: RefCell<Option<Arc<Index>>> = const { RefCell::new(None) };
 }
+// easy-horizon: the index on an Async helper thread.
+#[path = "block_state_easy.rs"]
+pub mod easy;
 
 /// Routing reads the precomputed key only: no event value is converted here.
 pub fn block_listens(hook: mod_api::HookId, state: BlockStateId) -> bool {
@@ -20,7 +23,7 @@ pub fn block_listens(hook: mod_api::HookId, state: BlockStateId) -> bool {
             index
                 .as_ref()
                 .and_then(|index| index.forward.get(state.0 as usize))
-                .is_some_and(|value| mod_api::__private::block_key_listens(hook, value.block()))
+                .is_some_and(|value| easy::key_listens(hook, value.block()))
         })
 }
 
@@ -30,7 +33,7 @@ pub fn explosion_resistance_pure(state: BlockStateId) -> bool {
         index
             .as_ref()
             .and_then(|index| index.forward.get(state.0 as usize))
-            .is_some_and(|value| mod_api::__private::explosion_resistance_key_pure(value.block()))
+            .is_some_and(|value| easy::key_pure(value.block()))
     })
 }
 
