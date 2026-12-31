@@ -1,7 +1,8 @@
 # Easy Horizon Server
 
-A [Horizon](https://gitlab.com/horizon-rust/horizon) server (Minecraft: Java Edition 26.4.1, rewritten in Rust)
-in one command. Vanilla 26.4.1 clients and Horizon clients can join it.
+An optimized, multithreaded Minecraft: Java Edition 26.4.1 server written in Rust, forked from
+[Horizon](https://gitlab.com/horizon-rust/horizon). It sets itself up in one command, and vanilla 26.4.1 clients
+and Horizon clients can join it.
 
 ```sh
 mkdir my-server && cd my-server
