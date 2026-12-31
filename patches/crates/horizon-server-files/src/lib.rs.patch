@@ -1,5 +1,5 @@
 diff --git a/crates/horizon-server-files/src/lib.rs b/crates/horizon-server-files/src/lib.rs
-index 0511c3b87e..f8997ed867 100644
+index 0511c3b87e..2fc506ace4 100644
 --- a/crates/horizon-server-files/src/lib.rs
 +++ b/crates/horizon-server-files/src/lib.rs
 @@ -4,6 +4,7 @@
@@ -10,10 +10,12 @@ index 0511c3b87e..f8997ed867 100644
  pub mod biome_regions;
  pub mod chat_guard;
  pub mod durable;
-@@ -18,6 +19,7 @@ pub mod old_users;
+@@ -18,6 +19,9 @@ pub mod old_users;
  pub mod private_file;
  pub mod profiles;
  pub mod properties;
++// easy-horizon: `[server_core_optimize]`, ServerCore's optimizations built in.
++pub mod server_core;
 +pub mod tt20;
  pub mod user_cache;
  pub mod user_lists;

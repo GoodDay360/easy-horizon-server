@@ -43,7 +43,7 @@ The armv7 build needs glibc 2.35 or newer (Raspberry Pi OS bookworm and newer), 
 
 ## Why this fork
 
-Horizon is Minecraft: Java Edition rewritten in Rust. This fork keeps the game as upstream has it and adds three
+Horizon is Minecraft: Java Edition rewritten in Rust. This fork keeps the game as upstream has it and adds four
 things for people who run a server:
 
 - **Setup in one command.** `./easy-server` downloads this repository's server build and Mojang's files,
@@ -55,6 +55,9 @@ things for people who run a server:
   working with mods loaded.
 - **Timers that keep up with a slow server.** On a machine that can't hold 20 TPS, digging, eating, bows and
   the like take as long as they would at 20 TPS, when `[tt20]` is on.
+- **Settings that give way under load.** With `[server_core_optimize]` on, the server lowers its view,
+  simulation and spawning distances and mob caps when it can't keep up, lets far mobs skip ticks, merges
+  dropped items from further apart and stops players walking into unloaded chunks (ServerCore's features).
 
 Our changes live in files of their own (`files/`) and in small patches to upstream files (`patches/`), so the
 fork can keep pulling Horizon's updates. [docs/easy-async-upstream.md](docs/easy-async-upstream.md) explains
@@ -92,6 +95,30 @@ Below 20 TPS it shortens what is counted in ticks, or adds the ticks the server 
 bows, item cooldowns, effects, growing up, portals, sleeping, fluids and random ticks take about as long as at
 20 TPS. It doesn't make a tick faster, and at 20 TPS it changes nothing. [docs/easy-tt20.md](docs/easy-tt20.md)
 has every key, the commands, and where it differs from tt20.
+
+## ServerCore's optimizations (server_core_optimize)
+
+Five of the ServerCore mod's features are built in too. They are off by default. To turn them on, add this to
+`server.toml` and restart:
+
+```toml
+[server_core_optimize]
+enable = true
+```
+
+That alone takes ServerCore's own optimized profile:
+
+- **Dynamic settings.** When the average tick goes over 40 ms, the chunk-tick distance, the mob caps, the
+  simulation distance and last the view distance go down one step at a time, and they come back once ticks
+  are under 30 ms.
+- **Activation range.** A mob far from every player (16 to 48 blocks, by kind) skips its tick, with a full
+  tick once a second and wake-ups when something happens to it.
+- **Merging.** Dropped items merge 2 blocks apart (vanilla 0.5), experience orbs 3 blocks apart and more often.
+- **No moves into unloaded chunks.** A player is held back until the chunks ahead are loaded.
+
+Each part can be set back to vanilla on its own. It works with mods, Async and tt20.
+[docs/easy-servercore.md](docs/easy-servercore.md) has every key, how each part works and where it differs
+from ServerCore.
 
 ## Minecraft versions and updates
 
@@ -213,9 +240,10 @@ them back into the file.
 | `[api]` | The control API that `stop`, `status` and `cmd` talk to; on `127.0.0.1` by default |
 | `[async]` | Parallel mob ticking, off by default ([docs/easy-async.md](docs/easy-async.md)) |
 | `[tt20]` | Timers that keep up with a slow server, off by default ([docs/easy-tt20.md](docs/easy-tt20.md)) |
+| `[server_core_optimize]` | ServerCore's optimizations, off by default ([docs/easy-servercore.md](docs/easy-servercore.md)) |
 
 The file the first start writes lists every key with a comment, and the optional sections (`[async]`,
-`[tt20]`, `[regions]`, `[anticheat]` and the rest) as commented-out examples. Every key is described in
+`[tt20]`, `[server_core_optimize]`, `[regions]`, `[anticheat]` and the rest) as commented-out examples. Every key is described in
 [docs/hosting.md](docs/hosting.md) (section 4) and [docs/api/server-reference.md](docs/api/server-reference.md).
 `horizon-server` checks the file when it starts and refuses one with an unknown key or a bad value, naming it.
 
@@ -306,6 +334,7 @@ files are never published. The server's own copy of Mojang's files comes from Mo
   (x86-64 Linux and Windows are one entry each, ready to turn on).
 - [docs/easy-async.md](docs/easy-async.md): parallel mob ticking's `[async]` section and `/async` commands.
 - [docs/easy-tt20.md](docs/easy-tt20.md): the `[tt20]` section and `/tt20` commands.
+- [docs/easy-servercore.md](docs/easy-servercore.md): the `[server_core_optimize]` section.
 - [references.md](references.md): the mods and projects this fork took ideas from.
 - [docs/hosting.md](docs/hosting.md): upstream Horizon's guide to `horizon-server` itself: `server.toml`, the
   console, backups, the web panel.

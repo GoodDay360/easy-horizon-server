@@ -1,0 +1,30 @@
+diff --git a/crates/horizon-client/src/game/network/lan_vehicles.rs b/crates/horizon-client/src/game/network/lan_vehicles.rs
+index 450972ccc8..d6966f82ee 100644
+--- a/crates/horizon-client/src/game/network/lan_vehicles.rs
++++ b/crates/horizon-client/src/game/network/lan_vehicles.rs
+@@ -653,6 +653,25 @@ impl Game<'_> {
+             back(self.lan.as_mut().unwrap(), old, yaw);
+             return;
+         }
++        // easy-horizon: ServerCore's `prevent_moving_into_unloaded_chunks`: a move across x or z
++        // into chunks that are not loaded (3 blocks around the moved box) leaves the vehicle where
++        // it is, and the client is told so.
++        if horizon_core::server_core::prevent_moving_into_unloaded_chunks()
++            && !owner
++            && (old.x != target.x || old.z != target.z)
++        {
++            let (min, max) = (bounds.min_position(), bounds.max_position());
++            let world = &self.world;
++            if !horizon_core::server_core::chunks_loaded_for_move(
++                [min.x, min.z],
++                [max.x, max.z],
++                (target.x - old.x, target.z - old.z),
++                |cx, cz| world.loaded(cx.saturating_mul(16), cz.saturating_mul(16)),
++            ) {
++                back(self.lan.as_mut().unwrap(), old, yaw);
++                return;
++            }
++        }
+         // A living mount on a climbable has no fall, before its move: a move
+         // put back below keeps that.
+         if let Some(i) = mount

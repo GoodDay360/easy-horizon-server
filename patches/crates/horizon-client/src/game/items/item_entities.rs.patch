@@ -1,0 +1,24 @@
+diff --git a/crates/horizon-client/src/game/items/item_entities.rs b/crates/horizon-client/src/game/items/item_entities.rs
+index 8a80b92791..f65dae2f1a 100644
+--- a/crates/horizon-client/src/game/items/item_entities.rs
++++ b/crates/horizon-client/src/game/items/item_entities.rs
+@@ -1128,7 +1128,9 @@ impl Game<'_> {
+         }
+         let into = &self.orbs[i];
+         let into_join = into.join;
+-        let area = into.bounds().inflate(Vec3::new(0.5, 0.5, 0.5));
++        // easy-horizon: ServerCore's `xp_merge_radius` (vanilla 0.5).
++        let reach = horizon_core::server_core::xp_merge_radius();
++        let area = into.bounds().inflate(Vec3::new(reach, reach, reach));
+         // A hook can allow an unlike pair, or change the value for later pairs.
+         let hooks = mod_api::__private::listened(mod_api::HookId::ExperienceOrbCanMerge)
+             || mod_api::__private::listened(mod_api::HookId::ExperienceOrbMerge);
+@@ -1176,7 +1178,7 @@ impl Game<'_> {
+                 let (a, b) = (&self.orbs[i], &self.orbs[j]);
+                 (b.value, b.count) == (from_value, from_count)
+                     && b.bounds()
+-                        .intersects(a.bounds().inflate(Vec3::new(0.5, 0.5, 0.5)))
++                        .intersects(a.bounds().inflate(Vec3::new(reach, reach, reach)))
+             });
+             // A mod's write in the merge hook is the merged orb; else `into` adds the
+             // source's count. A stale source, or a count past what a save holds, refuses

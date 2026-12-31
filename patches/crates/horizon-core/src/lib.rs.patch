@@ -1,8 +1,17 @@
 diff --git a/crates/horizon-core/src/lib.rs b/crates/horizon-core/src/lib.rs
-index b50bacc586..282d2a83ee 100644
+index b50bacc586..a29f2faeba 100644
 --- a/crates/horizon-core/src/lib.rs
 +++ b/crates/horizon-core/src/lib.rs
-@@ -48,6 +48,8 @@ pub mod text;
+@@ -41,6 +41,8 @@ pub mod random;
+ pub mod release;
+ pub mod room;
+ pub mod run;
++// easy-horizon: ServerCore's merge, chunk-tick and movement settings, read where they apply.
++pub mod server_core;
+ pub mod settings_file;
+ pub mod snbt_text;
+ pub mod storage;
+@@ -48,6 +50,8 @@ pub mod text;
  pub mod ticker_seq;
  pub mod ticks;
  pub mod trading;

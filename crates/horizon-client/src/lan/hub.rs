@@ -7282,6 +7282,28 @@ impl Hub {
                 return;
             }
         };
+        // easy-horizon: ServerCore's `prevent_moving_into_unloaded_chunks` (Paper's patch): a move
+        // across x or z into chunks that are not loaded (3 blocks around the moved box) sends the
+        // player back where they were, turned the way the move asked.
+        if horizon_core::server_core::prevent_moving_into_unloaded_chunks()
+            && (start[0] != to[0] || start[2] != to[2])
+            && self.singleplayer_owner != Some(self.guests[i].uuid)
+            && !self.guests[i].spectator()
+        {
+            let b = self.guests[i].bounds();
+            let (min, max) = (b.min_position(), b.max_position());
+            let world = &*ctx.world;
+            if !horizon_core::server_core::chunks_loaded_for_move(
+                [min.x, min.z],
+                [max.x, max.z],
+                (to[0] - start[0], to[2] - start[2]),
+                |cx, cz| world.loaded(cx.saturating_mul(16), cz.saturating_mul(16)),
+            ) {
+                self.snap_rotation(i, Some((yaw, pitch)));
+                self.resend_teleport(i, None);
+                return;
+            }
+        }
         let super::hub::move_collision::MoveCheck {
             wrongly,
             refusal,

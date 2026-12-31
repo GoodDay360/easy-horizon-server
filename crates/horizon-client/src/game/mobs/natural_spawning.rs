@@ -411,7 +411,10 @@ impl SpawnScratch {
             let g = g as usize;
             let (gx, gz) = groups[g];
             let slots = &group_slots[g * SQUARE..(g + 1) * SQUARE];
-            let inside = Self::inside(p, (gx, gz));
+            // easy-horizon: below 8, ServerCore's chunk-tick distance takes chunks away from the
+            // square, so each chunk is asked (`close_enough_for_spawning` checks it).
+            let inside = Self::inside(p, (gx, gz))
+                && !horizon_core::server_core::chunk_tick_distance_limits();
             if inside && !marked[g] {
                 marked[g] = true;
                 for &k in sure {
@@ -487,7 +490,14 @@ fn close_enough_for_spawning(p: &LevelPlayer, (cx, cz): (i32, i32)) -> bool {
         f64::from(cx * 16 + 8) - p.position.x,
         f64::from(cz * 16 + 8) - p.position.z,
     );
-    !p.spectator && x * x + z * z < 16384.0
+    // easy-horizon: and within ServerCore's chunk-tick distance of the player's chunk.
+    !p.spectator
+        && x * x + z * z < 16384.0
+        && horizon_core::server_core::within_chunk_tick_distance(
+            p.position.x,
+            p.position.z,
+            (cx, cz),
+        )
 }
 /// `ChunkMap.skipPlayer`: with `spectatorsGenerateChunks` false a spectator
 /// is not added to the distance manager, so its chunks never enlarge the
@@ -2022,8 +2032,10 @@ impl<'a> Game<'a> {
         counted: &[Counted],
     ) -> SpawnState {
         let chunk = self.spawn_counted_chunk();
-        SpawnState::new_in(level, spawnable, players, buffers, counted, chunk)
-            .with_limits(self.spawn_policy(self.dim.key()).limits)
+        // easy-horizon: under ServerCore's mob cap percentage (100: the caps as they are).
+        let limits =
+            crate::game::server_core::scaled_limits(self.spawn_policy(self.dim.key()).limits);
+        SpawnState::new_in(level, spawnable, players, buffers, counted, chunk).with_limits(limits)
     }
     /// The categories a pass over the level in place tries: none with the
     /// `spawn_mobs` rule off, else `getFilteredSpawningCategories` with the

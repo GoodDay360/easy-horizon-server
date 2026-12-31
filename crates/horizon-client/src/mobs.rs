@@ -101,6 +101,8 @@ pub mod render;
 pub mod renderer_facts;
 pub mod riders;
 pub mod seen_grid;
+// easy-horizon: ServerCore's entity activation range (game/runtime/server_core).
+pub mod server_core_activation;
 pub mod sheep_dye;
 pub mod shulker;
 pub mod skin;
@@ -3661,6 +3663,11 @@ impl PendingPushes {
             false
         });
         self.ends = ends;
+    }
+    /// easy-horizon: drops the pushes queued for mob `id`, which skips its tick (ServerCore's
+    /// activation range ignores pushes on an inactive entity).
+    pub fn discard(&mut self, id: u32) {
+        self.ends.remove(&id);
     }
     /// Whether any queued push targets mob `id`.
     pub fn has_for(&self, id: u32) -> bool {

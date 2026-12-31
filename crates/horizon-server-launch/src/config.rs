@@ -18,6 +18,7 @@ use horizon_platform::server_files::mod_http::ModHttp;
 use horizon_platform::server_files::properties::{
     DIFFICULTIES, GAME_MODES, ServerProperties, SystemEntropy, parse_permission_level,
 };
+use horizon_platform::server_files::server_core::ServerCore;
 use horizon_platform::server_files::virtual_operator::VirtualOperatorConfig;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, path::Path};
@@ -209,6 +210,23 @@ enabled = true               # false pauses it and keeps the webhook
 # block_entity_mask_type = "whitelist"
 # block_entity_mask = ["*:*"]
 #
+# ServerCore's optimizations, built in (easy-horizon): dynamic view, simulation and chunk-tick distance
+# and mob caps that follow the tick time, entity activation range, wider item and orb merging, and no
+# moves into unloaded chunks (docs/easy-servercore.md). Not vanilla, so off. `enable = true` alone takes
+# ServerCore's optimized profile; each part can be turned back on its own:
+# [server_core_optimize]
+# enable = true
+# item_merge_radius = 2.0             # vanilla 0.5
+# xp_merge_radius = 3.0               # vanilla 0.5
+# xp_merge_fraction = 8               # vanilla 40
+# prevent_moving_into_unloaded_chunks = true
+# [server_core_optimize.dynamic]
+# enabled = true
+# target_mspt = 35
+# [server_core_optimize.activation_range]
+# enabled = true
+# use_vertical_range = true
+#
 # A mod may fetch a URL (`http_get`) only when its own manifest asks for it AND its table here lists the host.
 # Nothing is allowed by default. One table per mod id; a host is `name` (port 80 or 443) or `name:port`:
 # [mod_http.some_mod]
@@ -355,6 +373,10 @@ pub struct Config {
     /// Written only when it isn't the default.
     #[serde(default, skip_serializing_if = "Tt20::is_default")]
     pub tt20: Tt20,
+    /// `[server_core_optimize]` (easy-horizon, docs/easy-servercore.md): ServerCore's optimizations
+    /// built in; the game reads it itself. Written only when it isn't the default.
+    #[serde(default, skip_serializing_if = "ServerCore::is_default")]
+    pub server_core_optimize: ServerCore,
     /// `[mod_http.<mod id>]` (docs/modding/src/how-to/world/http-requests.md): the hosts a mod may reach with
     /// `http_get`; the game enforces it. Written only when a mod has a table.
     #[serde(default, skip_serializing_if = "ModHttp::is_default")]
@@ -1156,6 +1178,7 @@ impl Config {
         self.entities.check()?;
         self.async_tick.check()?;
         self.tt20.check()?;
+        self.server_core_optimize.check()?;
         self.mod_http.check()?;
         self.virtual_operator.check()?;
         if !(1..=3600).contains(&self.proxy.hold_seconds) {
@@ -1470,6 +1493,7 @@ pub fn render(config: &Config) -> String {
         "regions",
         "async",
         "tt20",
+        "server_core_optimize",
         "mod_http",
         "proxy",
     ] {

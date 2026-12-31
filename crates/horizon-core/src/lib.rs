@@ -41,6 +41,8 @@ pub mod random;
 pub mod release;
 pub mod room;
 pub mod run;
+// easy-horizon: ServerCore's merge, chunk-tick and movement settings, read where they apply.
+pub mod server_core;
 pub mod settings_file;
 pub mod snbt_text;
 pub mod storage;

@@ -221,6 +221,11 @@ impl Game<'_> {
         let mut template_ticks = super::template_tick::TemplateTicks::resolve();
         // easy-horizon: the Async mod's turns ahead (game/mobs/async_tick/mobs.rs).
         let mut ahead = crate::game::async_tick::mobs::Ahead::default();
+        // easy-horizon: ServerCore's activation range: the mobs that skip this tick, decided once
+        // for the pass (game/runtime/server_core). Empty while it is off.
+        let inactive = self.server_core_inactive(mobs.iter(), &mut |kind| {
+            round.each(&kind.id) || template_ticks.hears(kind)
+        });
         loop {
             let mut pause: Option<TickPause> = None;
             let mut retry_rider = None;
@@ -362,6 +367,7 @@ impl Game<'_> {
                         },
                         canceled: &|id| round.canceled(id),
                         doses_due: doses.has_due(),
+                        inactive: &inactive,
                     });
                 }
                 while cursor < original_len {
@@ -669,7 +675,9 @@ impl Game<'_> {
                     // In the tick list but past the simulation distance: `ServerLevel.tick`
                     // runs `checkDespawn`, then `inEntityTickingRange` skips the tick (#20587).
                     // It reads no local difficulty, only whether the world is peaceful.
-                    if !resuming && !ticking(bx, bz) {
+                    // easy-horizon: a mob the activation range skips this tick goes the same way.
+                    let skipped = inactive.contains(&m.id);
+                    if !resuming && (!ticking(bx, bz) || skipped) {
                         // The next ticking mob samples its chunk again, as after
                         // any change of chunk.
                         cached_difficulty = None;
@@ -685,6 +693,10 @@ impl Game<'_> {
                             )
                         }) {
                             keep[slot] = true;
+                            // easy-horizon: what a skipped tick still counts (its idle time, timers).
+                            if skipped {
+                                horizon_client::mobs::server_core_activation::inactive_tick(m);
+                            }
                         } else {
                             keep[slot] = false;
                             died.remove(&m.id);
@@ -1144,6 +1156,10 @@ impl Game<'_> {
             // can read or replace another actor's velocity. A section-only
             // yield must not change the normal end-of-pass push ordering.
             if (pause.is_some() || retry_rider.is_some()) && !pushes.is_empty() {
+                // easy-horizon: an inactive mob takes no push (ServerCore).
+                for id in &inactive {
+                    pushes.discard(*id);
+                }
                 pushes.apply_indexed(
                     &mut mobs,
                     |id| match &positions {
@@ -1366,6 +1382,10 @@ impl Game<'_> {
                         .copied()
                         .unwrap_or(true)
                 });
+            }
+            // easy-horizon: an inactive mob takes no push (ServerCore).
+            for id in &inactive {
+                pushes.discard(*id);
             }
             for m in &mut mobs {
                 horizon_client::mobs::apply_mob_pushes(m, &mut pushes);

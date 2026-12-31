@@ -1316,7 +1316,9 @@ impl ExperienceOrb {
     /// `ExperienceOrb.canMerge(orb, id, value)` for an orb that is not removed:
     /// the same value and ids a multiple of 40 apart.
     pub fn can_merge(&self, id: u32, value: i32) -> bool {
-        self.value == value && (self.id as i32).wrapping_sub(id as i32) % 40 == 0
+        // easy-horizon: ServerCore's `xp_merge_fraction` (vanilla 40).
+        let fraction = horizon_core::server_core::xp_merge_fraction() as i32;
+        self.value == value && (self.id as i32).wrapping_sub(id as i32) % fraction == 0
     }
     /// The experience one pickup gives: `playerTouch` gives only a positive
     /// remainder, so an orb of value 0 or below gives none. Mods see this too.

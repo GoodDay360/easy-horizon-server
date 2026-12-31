@@ -236,7 +236,9 @@ pub fn merge_with_neighbours_if<I>(
     if removed[i] || !items[i].mergeable(age(items.as_ref(), i), max_stack(&items[i].stack)) {
         return;
     }
-    let area = items[i].bounds().inflate(Vec3::new(0.5, 0.0, 0.5));
+    // easy-horizon: ServerCore's `item_merge_radius` (vanilla 0.5).
+    let reach = horizon_core::server_core::item_merge_radius();
+    let area = items[i].bounds().inflate(Vec3::new(reach, 0.0, reach));
     let mut near = std::mem::take(&mut cells.near_scratch);
     cells.near(area, &mut near);
     let own = if near.len() > CROWD {

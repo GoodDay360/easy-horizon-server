@@ -19,6 +19,8 @@ pub mod old_users;
 pub mod private_file;
 pub mod profiles;
 pub mod properties;
+// easy-horizon: `[server_core_optimize]`, ServerCore's optimizations built in.
+pub mod server_core;
 pub mod tt20;
 pub mod user_cache;
 pub mod user_lists;

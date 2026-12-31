@@ -533,6 +533,9 @@ pub(in crate::game) struct Pass<'p, 'w, 'l> {
     pub canceled: &'p dyn Fn(u32) -> bool,
     /// A lingering cloud doses mobs between their turns this pass.
     pub doses_due: bool,
+    /// The mobs ServerCore's activation range skips this tick (game/runtime/server_core): the loop
+    /// only checks their despawning, as for a mob past the simulation distance.
+    pub inactive: &'p FxHashSet<u32>,
 }
 
 /// What every helper reads: the parts of [`Pass`] the turns share, read-only.
@@ -1154,8 +1157,9 @@ impl Game<'_> {
             if !base.world.loaded(bx, bz) || !(pass.listed)(bx, bz) {
                 continue;
             }
-            if !(pass.ticking)(bx, bz) {
-                // In the tick list but past the simulation distance: the loop only checks
+            if !(pass.ticking)(bx, bz) || pass.inactive.contains(&m.id) {
+                // In the tick list but past the simulation distance (or skipped by the activation
+                // range): the loop only checks
                 // despawning (#20587), which Async's async spawn shares out too.
                 // While a mod listens to `mob_despawn`, the loop asks it before the check.
                 if settings.async_spawn

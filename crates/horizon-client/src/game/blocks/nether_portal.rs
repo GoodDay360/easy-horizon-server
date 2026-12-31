@@ -1397,7 +1397,14 @@ impl Game<'_> {
         ];
         let close = self.level_players().iter().any(|p| {
             let (dx, dz) = (p.position.x - centre[0], p.position.z - centre[1]);
-            !p.spectator && dx * dx + dz * dz < 16384.0
+            // easy-horizon: and within ServerCore's chunk-tick distance of the player's chunk.
+            !p.spectator
+                && dx * dx + dz * dz < 16384.0
+                && horizon_core::server_core::within_chunk_tick_distance(
+                    p.position.x,
+                    p.position.z,
+                    (pos[0] >> 4, pos[2] >> 4),
+                )
         });
         if !close {
             return;

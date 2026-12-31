@@ -1,5 +1,5 @@
 diff --git a/crates/horizon-client/src/game/interface/dedicated/mod.rs b/crates/horizon-client/src/game/interface/dedicated/mod.rs
-index 7e2e9ea9a6..23b7cc62ed 100644
+index 7e2e9ea9a6..a34d12e36e 100644
 --- a/crates/horizon-client/src/game/interface/dedicated/mod.rs
 +++ b/crates/horizon-client/src/game/interface/dedicated/mod.rs
 @@ -213,9 +213,14 @@ impl Watchdog {
@@ -19,21 +19,24 @@ index 7e2e9ea9a6..23b7cc62ed 100644
                  let took = format!("{:.2}", behind as f32 / 1e9);
                  let should = format!(
                      "{:.2}",
-@@ -2852,6 +2857,8 @@ impl Game<'_> {
+@@ -2852,6 +2857,9 @@ impl Game<'_> {
          // Load `[entities]` before mod startup hooks and level opens so mods reading or
          // partially overriding spawn limits see `server.toml`'s configured defaults.
          load_entities();
 +        super::async_tick::load_from_server_toml();
 +        super::tt20::load_from_server_toml();
++        super::server_core::load_from_server_toml();
          // Apply the ticket policy before the first level restores saved portal tickets.
          self.exploits = load_exploits();
          drop(init_step);
-@@ -3505,6 +3512,8 @@ impl Game<'_> {
+@@ -3505,6 +3513,10 @@ impl Game<'_> {
              // subscribed to it, as RemoteSampleLogger.useSample sends it.
              self.emit_dedicated_tick_sample(began, tick_method);
              super::health::record_tick(took);
 +            // easy-horizon: the built-in tt20's TPS meter, after every tick.
 +            super::tt20::on_tick();
++            // easy-horizon: ServerCore's dynamic settings follow the tick time.
++            self.server_core_tick(took);
              if let Some(host) = self.lan.as_mut() {
                  host.hub.anticheat_record_tick_duration(took);
              }

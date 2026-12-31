@@ -2859,6 +2859,7 @@ impl Game<'_> {
         load_entities();
         super::async_tick::load_from_server_toml();
         super::tt20::load_from_server_toml();
+        super::server_core::load_from_server_toml();
         // Apply the ticket policy before the first level restores saved portal tickets.
         self.exploits = load_exploits();
         drop(init_step);
@@ -3514,6 +3515,8 @@ impl Game<'_> {
             super::health::record_tick(took);
             // easy-horizon: the built-in tt20's TPS meter, after every tick.
             super::tt20::on_tick();
+            // easy-horizon: ServerCore's dynamic settings follow the tick time.
+            self.server_core_tick(took);
             if let Some(host) = self.lan.as_mut() {
                 host.hub.anticheat_record_tick_duration(took);
             }

@@ -36,3 +36,24 @@ code for this engine. No code is copied unless the entry says so.
   ([docs/easy-tt20.md](docs/easy-tt20.md), "Where it differs from tt20").
 - Where: `[tt20]` in `server.toml`, [docs/easy-tt20.md](docs/easy-tt20.md), `crates/horizon-core/src/tt20.rs`,
   `crates/horizon-server-files/src/tt20.rs`, `crates/horizon-client/src/game/runtime/tt20/`.
+
+## ServerCore
+
+- Source: https://github.com/Wesley1808/ServerCore (read at commit `beeb2c24ec`, version 1.6.2, for Minecraft
+  26.4.1)
+- Author: Wesley1808
+- License: MIT, with the files ServerCore took from Paper and Spigot (the activation range, the unloaded
+  chunk check) under GPL-3.0
+- What we took: five features. The dynamic settings (the four settings, their bounds, the ordered list with
+  `max`, `min`, `increment` and `interval`, the +/- 5 ms band around `target_mspt`, the one-change-a-check
+  rule and the default list), the chunk-tick distance's limit on natural spawning, the entity activation
+  range (activation types and matchers, ranges, tick and wake-up intervals, the immunities, the default
+  types and exclusions), the item and orb merge radius and orb merge fraction, and Paper's check for moves
+  into unloaded chunks. The keys keep ServerCore's names with `_` for `-`, and `enable = true` takes the
+  values of its optimized profile.
+- How: behaviour, written again in Rust for Horizon's mob loop, spawning, merging and move handlers. Where
+  this server differs from ServerCore it is written down in
+  [docs/easy-servercore.md](docs/easy-servercore.md), "Where it differs from ServerCore".
+- Where: `[server_core_optimize]` in `server.toml`, [docs/easy-servercore.md](docs/easy-servercore.md),
+  `crates/horizon-core/src/server_core.rs`, `crates/horizon-server-files/src/server_core.rs`,
+  `crates/horizon-client/src/mobs/server_core_activation.rs`, `crates/horizon-client/src/game/runtime/server_core/`.
