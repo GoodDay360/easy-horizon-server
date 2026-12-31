@@ -60,7 +60,8 @@ how that works for Async.
 
 ## Parallel mob ticking (Async)
 
-Parallel mob ticking is built into the server, with its `/async` commands. It is off by default. To turn it on, add this to `server.toml`, or run `/async config toggle`:
+Parallel mob ticking is built into the server, with its `/async` commands. It is off by default. To turn it on,
+add this to `server.toml`, or run `/async config toggle`:
 
 ```toml
 [async]
