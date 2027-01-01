@@ -173,10 +173,10 @@ enabled = true               # false pauses it and keeps the webhook
 # [regions]
 # enabled = true
 #
-# The Async mod, built in (easy-horizon): mobs tick on several threads (docs/easy-async.md). Not vanilla's
-# serial tick, so off. To turn it on (the other keys show Async's defaults):
+# The Async mod, built in (easy-horizon): mobs tick on several threads (docs/easy-async.md). On by
+# default; `enable = false` keeps vanilla's serial tick (the other keys show Async's defaults):
 # [async]
-# enable = true
+# enable = false
 # max_threads = -1                  # helper threads; -1 picks them from the machine
 # synchronized_entities = ["minecraft:tnt", "minecraft:item", "minecraft:experience_orb"]
 # compatible_entities = []          # mod entity types (or "mod:*") allowed to tick in parallel
@@ -184,10 +184,10 @@ enabled = true               # false pauses it and keeps the webhook
 # async_random_ticks = false        # experimental: random ticks on helper threads
 #
 # The tt20 mod, built in (easy-horizon): below 20 TPS, timers counted in ticks are shortened so they take
-# about as long as at 20 TPS (docs/easy-tt20.md). Not vanilla's timing, so off. To turn it on (the other
-# keys show tt20's defaults):
+# about as long as at 20 TPS (docs/easy-tt20.md). On by default; `enable = false` keeps vanilla's timing
+# (the other keys show tt20's defaults):
 # [tt20]
-# enable = true
+# enable = false
 # block_entity_acceleration = false # experimental: block entities tick again for missed ticks
 # block_breaking_acceleration = true
 # eating_acceleration = true
@@ -212,10 +212,10 @@ enabled = true               # false pauses it and keeps the webhook
 #
 # ServerCore's optimizations, built in (easy-horizon): dynamic view, simulation and chunk-tick distance
 # and mob caps that follow the tick time, entity activation range, wider item and orb merging, and no
-# moves into unloaded chunks (docs/easy-servercore.md). Not vanilla, so off. `enable = true` alone takes
-# ServerCore's optimized profile; each part can be turned back on its own:
+# moves into unloaded chunks (docs/easy-servercore.md). On by default, with ServerCore's optimized
+# profile; `enable = false` turns it all off, and each part can be turned off on its own:
 # [server_core_optimize]
-# enable = true
+# enable = false
 # item_merge_radius = 2.0             # vanilla 0.5
 # xp_merge_radius = 3.0               # vanilla 0.5
 # xp_merge_fraction = 8               # vanilla 40

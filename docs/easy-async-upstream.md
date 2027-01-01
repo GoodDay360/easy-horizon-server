@@ -87,7 +87,7 @@ and upstream works on it.
   the pass's start). A new check upstream adds before the turn that reads the mob's position, or that
   changes the mob before its turn, needs the same treatment in `borrowed_tick.rs`.
 - **Upstream ships its own parallel mob ticking** (mob islands turned on, or something new). Async stays separate
-  under `[async]` and off by default, so the two never run at once unless both are turned on. If upstream's covers
+  under `[async]` (on by default), so the two run at once only if upstream's is turned on too: turn one off. If upstream's covers
   what Async does, turn Async off and drop it: delete the files above and the patches, and nothing of upstream's
   changes.
 - **The tick-helper pool** (`horizon_client::parallel::par_map_on`, `par_chunks_mut_on`, `helper_lanes`). Async

@@ -1,7 +1,7 @@
 # ServerCore, built in
 
 This server has five of the [ServerCore](https://github.com/Wesley1808/ServerCore) mod's features built
-in. It is not a mod: there is nothing to install. It is off until you turn it on.
+in. It is not a mod: there is nothing to install. It is on by default.
 
 - **Dynamic settings.** The server watches its tick time. When it can't keep up, it lowers the
   chunk-tick distance, the mob caps, the simulation distance and last the view distance, one step at a
@@ -13,26 +13,26 @@ in. It is not a mod: there is nothing to install. It is off until you turn it on
 - **No moves into unloaded chunks.** A player (or their boat or mount) who would walk into chunks that
   are not loaded yet is sent back until they are.
 
-## Turning it on
+## Turning it off
 
-Add this to `server.toml` and restart:
+It starts with ServerCore's own optimized profile (its `docs/config/OPTIMIZED.md`). To turn it all off, add
+this to `server.toml` and restart:
 
 ```toml
 [server_core_optimize]
-enable = true
+enable = false
 ```
 
-`enable = true` alone gives you ServerCore's own optimized profile (its `docs/config/OPTIMIZED.md`):
-every feature above on, items merging 2 blocks apart, orbs 3 blocks apart. Each part can be set back to
-vanilla on its own, below. Only the dedicated server reads `[server_core_optimize]`, and it reads it at
+The optimized profile has every feature above on, items merging 2 blocks apart and orbs 3 blocks apart.
+Each part can be set back to vanilla on its own, below. Only the dedicated server reads `[server_core_optimize]`, and it reads it at
 start. ServerCore's other features (breeding caps, its mob spawning overrides, its commands and its
 Java-only optimizations) are not part of this server.
 
 ## The keys
 
-| Key | Default once `enable = true` | Vanilla | What it does |
+| Key | Default | Vanilla | What it does |
 |---|---|---|---|
-| `enable` | `false` | `false` | Turns everything in the section on or off |
+| `enable` | `true` | `false` | Turns everything in the section on or off |
 | `item_merge_radius` | `2.0` | `0.5` | How far sideways a dropped item reaches for another to merge with, in blocks (negative: vanilla's) |
 | `xp_merge_radius` | `3.0` | `0.5` | How far an experience orb reaches for another, in blocks (negative: vanilla's) |
 | `xp_merge_fraction` | `8` | `40` | Two orbs of the same size may merge 1 time in this many (1: always) |

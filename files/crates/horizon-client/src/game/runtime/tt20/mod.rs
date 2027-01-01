@@ -55,7 +55,10 @@ pub(in crate::game) fn load_from_server_toml() {
         }
         Err(e) => {
             log::warn!("tt20: server.toml [tt20] is not valid, tt20 stays off: {e}");
-            install(Tt20::default());
+            install(Tt20 {
+                enable: false,
+                ..Tt20::default()
+            });
         }
     }
 }
@@ -229,10 +232,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_without_the_section_reads_as_off() {
+    fn a_file_without_the_section_reads_as_on() {
         let s = parse("motd = \"x\"\n").unwrap();
-        assert!(!s.enable);
-        assert_eq!(s.active_parts(), 0);
+        assert!(s.enable);
+        assert_ne!(s.active_parts(), 0);
+        assert!(!parse("[tt20]\nenable = false\n").unwrap().enable);
     }
 
     #[test]

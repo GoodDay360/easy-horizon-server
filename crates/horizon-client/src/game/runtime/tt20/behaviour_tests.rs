@@ -29,6 +29,14 @@ fn all_on() -> Tt20 {
     }
 }
 
+/// tt20 off (the default is on).
+fn off() -> Tt20 {
+    Tt20 {
+        enable: false,
+        ..Tt20::default()
+    }
+}
+
 fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-6
 }
@@ -167,7 +175,7 @@ fn tt20s_hooks_answer_at_a_low_tps_and_vanilla_when_off() {
         assert_eq!(parallel, (ages, slowness), "Async's helpers read the same tt20 values");
 
         // Off again: vanilla everywhere, the meter still reading 10 TPS.
-        super::install(Tt20::default());
+        super::install(off());
         assert_eq!(core::missed(Part::Pickup), 0);
         assert_eq!(game.use_duration(&bread), 32);
         assert_eq!(game.level_rules().random_tick_speed, rule);
@@ -183,9 +191,9 @@ fn tt20s_hooks_answer_at_a_low_tps_and_vanilla_when_off() {
         super::install(Tt20 {
             vanilla_lagback: false,
             server_watchdog: false,
-            ..Tt20::default()
+            ..off()
         });
         assert!(!core::vanilla_lagback() && !core::watchdog());
-        super::install(Tt20::default());
+        super::install(off());
     });
 }

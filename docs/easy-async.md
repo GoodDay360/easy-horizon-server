@@ -1,22 +1,22 @@
 # Async, built in
 
 This server has the [Async](https://github.com/AxalotLDev/Async) mod's parallel ticking built in. It is
-not a mod: there is nothing to install, and it works on the armv7 build. It is off until you turn it on.
+not a mod: there is nothing to install, and it works on the armv7 build. It is on by default.
 
-## Turning it on
+## Turning it off
 
 Add this to `server.toml` and restart, or run `/async config toggle` in the console:
 
 ```toml
 [async]
-enable = true
+enable = false
 ```
 
 Every other key starts at the Async mod's default:
 
 | Key | Default | What it does |
 |---|---|---|
-| `enable` | `false` | The whole feature |
+| `enable` | `true` | The whole feature (Async's own default is off) |
 | `max_threads` | `-1` | Threads for parallel ticking, the server thread included. `-1` takes the machine's logical threads divided by 1.3 (1.6 on Windows) |
 | `synchronized_entities` | `["minecraft:tnt", "minecraft:item", "minecraft:experience_orb"]` | Entity types (`namespace:path`) or whole namespaces (`namespace:*`) that keep the serial tick |
 | `compatible_entities` | `[]` | Mod entity types or namespaces allowed to tick in parallel. Async keeps every mod entity serial unless the mod marks it compatible; this list is that mark for an operator |

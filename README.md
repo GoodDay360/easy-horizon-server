@@ -65,12 +65,12 @@ how that works for Async.
 
 ## Parallel mob ticking (Async)
 
-Parallel mob ticking is built into the server, with its `/async` commands. It is off by default. To turn it on,
+Parallel mob ticking is built into the server, with its `/async` commands. It is on by default. To turn it off,
 add this to `server.toml`, or run `/async config toggle`:
 
 ```toml
 [async]
-enable = true
+enable = false
 ```
 
 Mobs take their turns in place on several cores, with no copies; each level checks that
@@ -83,12 +83,12 @@ every option, what stays serial, and the commands.
 
 ## Timers that keep up with a slow server (tt20)
 
-The tt20 mod's behaviour is built in too, with its `/tt20` commands. It is off by default. To turn it on, add
+The tt20 mod's behaviour is built in too, with its `/tt20` commands. It is on by default. To turn it off, add
 this to `server.toml`, or run `/tt20 toggle`:
 
 ```toml
 [tt20]
-enable = true
+enable = false
 ```
 
 Below 20 TPS it shortens what is counted in ticks, or adds the ticks the server missed, so digging, eating,
@@ -98,15 +98,15 @@ has every key, the commands, and where it differs from tt20.
 
 ## ServerCore's optimizations (server_core_optimize)
 
-Five of the ServerCore mod's features are built in too. They are off by default. To turn them on, add this to
-`server.toml` and restart:
+Five of the ServerCore mod's features are built in too. They are on by default, with ServerCore's own optimized
+profile. To turn them all off, add this to `server.toml` and restart:
 
 ```toml
 [server_core_optimize]
-enable = true
+enable = false
 ```
 
-That alone takes ServerCore's own optimized profile:
+What they do:
 
 - **Dynamic settings.** When the average tick goes over 40 ms, the chunk-tick distance, the mob caps, the
   simulation distance and last the view distance go down one step at a time, and they come back once ticks
@@ -238,9 +238,9 @@ them back into the file.
 | `[backups]` | Where backups go, how often (`every = "6h"`), how many are kept |
 | `[panel]` | The built-in web panel's address, `127.0.0.1:8130` (this computer only); `""` turns it off |
 | `[api]` | The control API that `stop`, `status` and `cmd` talk to; on `127.0.0.1` by default |
-| `[async]` | Parallel mob ticking, off by default ([docs/easy-async.md](docs/easy-async.md)) |
-| `[tt20]` | Timers that keep up with a slow server, off by default ([docs/easy-tt20.md](docs/easy-tt20.md)) |
-| `[server_core_optimize]` | ServerCore's optimizations, off by default ([docs/easy-servercore.md](docs/easy-servercore.md)) |
+| `[async]` | Parallel mob ticking, on by default ([docs/easy-async.md](docs/easy-async.md)) |
+| `[tt20]` | Timers that keep up with a slow server, on by default ([docs/easy-tt20.md](docs/easy-tt20.md)) |
+| `[server_core_optimize]` | ServerCore's optimizations, on by default ([docs/easy-servercore.md](docs/easy-servercore.md)) |
 
 The file the first start writes lists every key with a comment, and the optional sections (`[async]`,
 `[tt20]`, `[server_core_optimize]`, `[regions]`, `[anticheat]` and the rest) as commented-out examples. Every key is described in

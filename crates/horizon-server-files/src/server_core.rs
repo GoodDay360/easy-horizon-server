@@ -3,7 +3,8 @@
 //! `horizon-server` (which checks the file) and the dedicated game engine (which reads the section
 //! itself at start).
 //!
-//! The whole section is off by default (`enable = false`). Once enabled, every other key starts at
+//! The whole section is on by default (`enable = true`; `enable = false` turns it off). Every other
+//! key starts at
 //! the value of ServerCore's own optimized profile (`docs/config/OPTIMIZED.md` in its repository),
 //! under the same names with `_` for `-`: dynamic settings on, entity activation range on, moves into
 //! unloaded chunks refused, items merging 2 blocks apart and experience orbs 3 blocks apart. Each part
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerCore {
-    /// The whole section. Off by default: nothing here changes the game.
+    /// The whole section. On by default; `false` leaves the game as vanilla has it.
     pub enable: bool,
     /// How far sideways a dropped item reaches for others to merge with, in blocks (vanilla 0.5;
     /// negative: vanilla's).
@@ -36,7 +37,7 @@ pub struct ServerCore {
 impl Default for ServerCore {
     fn default() -> Self {
         Self {
-            enable: false,
+            enable: true,
             item_merge_radius: 2.0,
             xp_merge_radius: 3.0,
             xp_merge_fraction: 8,
@@ -571,15 +572,17 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_the_section_is_off() {
+    fn a_file_without_the_section_is_on() {
         let settings = parse("").unwrap();
-        assert!(!settings.enable);
+        assert!(settings.enable);
         assert!(settings.is_default());
+        let off = parse("[server_core_optimize]\nenable = false\n").unwrap();
+        assert!(!off.enable && !off.is_default());
     }
 
     #[test]
-    fn enable_alone_takes_servercores_optimized_profile() {
-        let settings = parse("[server_core_optimize]\nenable = true\n").unwrap();
+    fn the_default_is_servercores_optimized_profile() {
+        let settings = parse("").unwrap();
         assert!(settings.enable);
         assert_eq!(settings.item_merge_radius, 2.0);
         assert_eq!(settings.xp_merge_radius, 3.0);

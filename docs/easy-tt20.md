@@ -1,7 +1,7 @@
 # tt20, built in
 
 This server has the [tt20](https://github.com/snackbag/tt20) mod's behaviour built in. It is not a
-mod: there is nothing to install. It is off until you turn it on.
+mod: there is nothing to install. It is on by default.
 
 When the server runs below 20 ticks a second (TPS), everything counted in ticks takes longer in real
 time. At 12 TPS a player eats for 2.7 seconds instead of 1.6. tt20 shortens those timers, or applies
@@ -9,13 +9,13 @@ the ticks the server missed on top, so they take about as long as at 20 TPS. It 
 symptoms: a slow tick stays as slow, mobs still move once a tick and redstone runs at the same speed.
 At 20 TPS it changes nothing.
 
-## Turning it on
+## Turning it off
 
 Add this to `server.toml` and restart, or run `/tt20 toggle` in the console:
 
 ```toml
 [tt20]
-enable = true
+enable = false
 ```
 
 Every other key starts at tt20's own default. Only the dedicated server reads `[tt20]`.
@@ -35,7 +35,7 @@ dig's progress, becomes `x × 20 / TPS`.
 
 | Key | Default | What it does below 20 TPS |
 |---|---|---|
-| `enable` | `false` | Turns all of the accelerations below on or off |
+| `enable` | `true` | Turns all of the accelerations below on or off (tt20's own default is off) |
 | `block_breaking_acceleration` | `true` | A dig progresses faster, but never breaks a block on its first tick |
 | `eating_acceleration` | `true` | Eating, drinking and other uses take less time (not bows and crossbows) |
 | `potion_effect_acceleration` | `true` | Effects tick once more for each missed tick |

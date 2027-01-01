@@ -194,7 +194,10 @@ pub(in crate::game) fn load_from_server_toml() {
         }
         Err(e) => {
             log::warn!("Async: server.toml [async] is not valid, Async stays off: {e}");
-            install(AsyncTick::default());
+            install(AsyncTick {
+                enable: false,
+                ..AsyncTick::default()
+            });
         }
     }
 }

@@ -110,7 +110,10 @@ pub(in crate::game) fn load_from_server_toml() {
             log::warn!(
                 "ServerCore: server.toml [server_core_optimize] is not valid, it stays off: {e}"
             );
-            install(ServerCore::default());
+            install(ServerCore {
+                enable: false,
+                ..ServerCore::default()
+            });
         }
     }
 }
@@ -495,7 +498,8 @@ mod tests {
     fn the_section_parses_from_a_whole_file() {
         let s = parse("[server_core_optimize]\nenable = true\n[tt20]\nenable = true\n").unwrap();
         assert!(s.enable);
-        assert!(!parse("").unwrap().enable);
+        assert!(parse("").unwrap().enable);
+        assert!(!parse("[server_core_optimize]\nenable = false\n").unwrap().enable);
         assert!(parse("[server_core_optimize]\nenable = 3\n").is_err());
     }
 }

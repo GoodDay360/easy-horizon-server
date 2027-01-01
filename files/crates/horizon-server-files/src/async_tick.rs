@@ -2,8 +2,8 @@
 //! of loaded as a mod. Read by both `horizon-server` (which checks the file) and the dedicated game
 //! engine (which reads the section itself at start and on `/async config reload`).
 //!
-//! The whole section is off by default (`enable = false`). Once enabled, every other key starts at
-//! the Async mod's own default: entities tick in parallel except the synchronized ones, while
+//! The whole section is on by default (`enable = true`; `enable = false` turns it off). Every other
+//! key starts at the Async mod's own default: entities tick in parallel except the synchronized ones, while
 //! parallel spawning and parallel random ticks stay off.
 
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ pub struct AsyncTick {
 impl Default for AsyncTick {
     fn default() -> Self {
         Self {
-            enable: false,
+            enable: true,
             max_threads: -1,
             synchronized_entities: DEFAULT_SYNCHRONIZED.iter().map(|s| (*s).to_owned()).collect(),
             compatible_entities: Vec::new(),
@@ -148,9 +148,9 @@ mod tests {
     }
 
     #[test]
-    fn the_section_is_off_with_asyncs_defaults() {
+    fn the_section_is_on_with_asyncs_defaults() {
         let s = AsyncTick::from_server_toml("").unwrap();
-        assert!(!s.enable);
+        assert!(s.enable);
         assert_eq!(s.max_threads, -1);
         assert_eq!(
             s.synchronized_entities,
@@ -161,9 +161,10 @@ mod tests {
     }
 
     #[test]
-    fn enabling_keeps_the_other_defaults() {
-        let s = AsyncTick::from_server_toml("[async]\nenable = true\n").unwrap();
-        assert!(s.enable);
+    fn disabling_keeps_the_other_defaults() {
+        let s = AsyncTick::from_server_toml("[async]\nenable = false\n").unwrap();
+        assert!(!s.enable);
+        assert!(!s.is_default());
         assert_eq!(s.synchronized_entities.len(), 3);
         assert!(!s.async_spawn);
     }

@@ -3,8 +3,8 @@
 //! the file) and the dedicated game engine (which reads the section itself at start and on
 //! `/tt20 reload`).
 //!
-//! The whole section is off by default (`enable = false`). Once enabled, every other key starts at
-//! tt20's own default (its `config.json` and `block_entity_mask.json`), under the same names with
+//! The whole section is on by default (`enable = true`; `enable = false` turns it off; tt20's own
+//! default is off). Every other key starts at tt20's own default (its `config.json` and `block_entity_mask.json`), under the same names with
 //! `_` for `-`. Two keys of tt20's are not here: `time-acceleration`, which changes nothing on
 //! Minecraft 26.x (vanilla's `ServerLevel.tickTime` writes the game time it worked out before
 //! tt20's change), and `automatic-updater`, which asks tt20's site for updates.
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tt20 {
-    /// The whole feature (tt20's `enabled`). Off by default.
+    /// The whole feature (tt20's `enabled`). On by default (easy-horizon; tt20's own default is off).
     pub enable: bool,
     /// Experimental in tt20, off: ticking block entities tick again for each missed tick.
     pub block_entity_acceleration: bool,
@@ -54,7 +54,7 @@ pub struct Tt20 {
 impl Default for Tt20 {
     fn default() -> Self {
         Self {
-            enable: false,
+            enable: true,
             block_entity_acceleration: false,
             block_breaking_acceleration: true,
             eating_acceleration: true,
@@ -227,10 +227,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_section_is_off_with_tt20s_defaults() {
+    fn the_section_is_on_with_tt20s_defaults() {
         let s = Tt20::default();
-        assert!(!s.enable);
-        assert_eq!(s.active_parts(), 0);
+        assert!(s.enable);
+        let parts = s.active_parts();
+        assert_eq!(parts & (Part::BlockEntity as u32 | Part::Tnt as u32), 0);
+        assert_ne!(parts & Part::Eating as u32, 0);
+        let off = Tt20 {
+            enable: false,
+            ..Tt20::default()
+        };
+        assert_eq!(off.active_parts(), 0);
         assert!(!s.block_entity_acceleration && !s.tnt_acceleration);
         assert!(s.vanilla_lagback && s.server_watchdog);
         assert!(s.mask_allows("minecraft:furnace"));
