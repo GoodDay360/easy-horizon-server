@@ -3800,6 +3800,10 @@ mod spin_target_tests;
 mod execution_role_tests;
 
 #[cfg(test)]
+#[path = "tests/easy_click_tests.rs"]
+mod easy_click_tests;
+
+#[cfg(test)]
 #[path = "tests/spawn_protection_tests.rs"]
 mod spawn_protection_tests;
 

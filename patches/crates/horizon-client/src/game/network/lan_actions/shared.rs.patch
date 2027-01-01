@@ -1,0 +1,15 @@
+diff --git a/crates/horizon-client/src/game/network/lan_actions/shared.rs b/crates/horizon-client/src/game/network/lan_actions/shared.rs
+index d0bc3a8dac..198ab55e3f 100644
+--- a/crates/horizon-client/src/game/network/lan_actions/shared.rs
++++ b/crates/horizon-client/src/game/network/lan_actions/shared.rs
+@@ -3799,6 +3799,10 @@ mod spin_target_tests;
+ #[path = "tests/execution_role_tests.rs"]
+ mod execution_role_tests;
+ 
++#[cfg(test)]
++#[path = "tests/easy_click_tests.rs"]
++mod easy_click_tests;
++
+ #[cfg(test)]
+ #[path = "tests/spawn_protection_tests.rs"]
+ mod spawn_protection_tests;

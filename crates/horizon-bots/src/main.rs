@@ -54,6 +54,7 @@ use horizon_protocol::{
 use serde_json::json;
 mod build;
 mod chunks;
+mod clicks;
 mod far;
 mod pulls;
 mod survive;
@@ -193,6 +194,9 @@ enum Behaviour {
     Scatter,
     Fight,
     Build,
+    /// easy-horizon: src/clicks.rs, a chest drag and shift-crafts, in creative or survival.
+    Clicks,
+    ClicksSurvival,
     Survive,
     FloodMove,
     FloodAcks,
@@ -218,6 +222,8 @@ impl Behaviour {
             Self::Scatter => "scatter",
             Self::Fight => "fight",
             Self::Build => "build",
+            Self::Clicks => "clicks",
+            Self::ClicksSurvival => "clicks-survival",
             Self::Survive => "survive",
             Self::FloodMove => "flood-move",
             Self::FloodAcks => "flood-acks",
@@ -598,6 +604,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         "explore",
         "fight",
         "build",
+        "clicks",
+        "clicks-survival",
         "survive",
         "mixed",
         "stand",
@@ -701,6 +709,8 @@ struct Bot {
     referenced: AtomicU64,
     /// What a build bot did, and what the server told it of it.
     build: build::Seen,
+    /// What a clicks bot heard of its menus.
+    clicks: clicks::Seen,
 }
 
 impl Bot {
@@ -1457,6 +1467,7 @@ fn read(
             None => {}
         }
         bot.build.packet(id, &body);
+        bot.clicks.packet(id, &body);
         if let Some(state) = &bot.survival
             && matches!(
                 id,
@@ -1900,6 +1911,8 @@ fn run_session(
     let mut crits = Crits::default();
     let mut builder = (behaviour == Behaviour::Build)
         .then(|| build::Builder::new(o.build, o.seed, index, o.bots, &name));
+    let mut menu_clicker = matches!(behaviour, Behaviour::Clicks | Behaviour::ClicksSurvival)
+        .then(|| clicks::MenuClicker::new(behaviour == Behaviour::ClicksSurvival));
     let heading = random.unit() * std::f64::consts::TAU;
     let mut explored = 0.0_f64;
     let mut target = pos;
@@ -2029,6 +2042,13 @@ fn run_session(
                     if let Some(builder) = &mut builder {
                         for body in builder.tick(&mut pos, spawn, cruise, &mut sequence, &bot.build)
                         {
+                            send(body);
+                        }
+                    }
+                }
+                Behaviour::Clicks | Behaviour::ClicksSurvival => {
+                    if let Some(menu_clicker) = &mut menu_clicker {
+                        for body in menu_clicker.tick(pos, &mut sequence, &bot.clicks) {
                             send(body);
                         }
                     }
@@ -2315,6 +2335,8 @@ fn behaviour_of(mode: &str, index: usize) -> Behaviour {
         "roam" => Behaviour::Roam,
         "fight" => Behaviour::Fight,
         "build" => Behaviour::Build,
+        "clicks" => Behaviour::Clicks,
+        "clicks-survival" => Behaviour::ClicksSurvival,
         "survive" => Behaviour::Survive,
         "flood-move" => Behaviour::FloodMove,
         "flood-acks" => Behaviour::FloodAcks,

@@ -1,0 +1,89 @@
+diff --git a/crates/horizon-bots/src/main.rs b/crates/horizon-bots/src/main.rs
+index 01996a806d..7db661343e 100644
+--- a/crates/horizon-bots/src/main.rs
++++ b/crates/horizon-bots/src/main.rs
+@@ -54,6 +54,7 @@ use horizon_protocol::{
+ use serde_json::json;
+ mod build;
+ mod chunks;
++mod clicks;
+ mod far;
+ mod pulls;
+ mod survive;
+@@ -193,6 +194,9 @@ enum Behaviour {
+     Scatter,
+     Fight,
+     Build,
++    /// easy-horizon: src/clicks.rs, a chest drag and shift-crafts, in creative or survival.
++    Clicks,
++    ClicksSurvival,
+     Survive,
+     FloodMove,
+     FloodAcks,
+@@ -218,6 +222,8 @@ impl Behaviour {
+             Self::Scatter => "scatter",
+             Self::Fight => "fight",
+             Self::Build => "build",
++            Self::Clicks => "clicks",
++            Self::ClicksSurvival => "clicks-survival",
+             Self::Survive => "survive",
+             Self::FloodMove => "flood-move",
+             Self::FloodAcks => "flood-acks",
+@@ -598,6 +604,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
+         "explore",
+         "fight",
+         "build",
++        "clicks",
++        "clicks-survival",
+         "survive",
+         "mixed",
+         "stand",
+@@ -701,6 +709,8 @@ struct Bot {
+     referenced: AtomicU64,
+     /// What a build bot did, and what the server told it of it.
+     build: build::Seen,
++    /// What a clicks bot heard of its menus.
++    clicks: clicks::Seen,
+ }
+ 
+ impl Bot {
+@@ -1457,6 +1467,7 @@ fn read(
+             None => {}
+         }
+         bot.build.packet(id, &body);
++        bot.clicks.packet(id, &body);
+         if let Some(state) = &bot.survival
+             && matches!(
+                 id,
+@@ -1900,6 +1911,8 @@ fn run_session(
+     let mut crits = Crits::default();
+     let mut builder = (behaviour == Behaviour::Build)
+         .then(|| build::Builder::new(o.build, o.seed, index, o.bots, &name));
++    let mut menu_clicker = matches!(behaviour, Behaviour::Clicks | Behaviour::ClicksSurvival)
++        .then(|| clicks::MenuClicker::new(behaviour == Behaviour::ClicksSurvival));
+     let heading = random.unit() * std::f64::consts::TAU;
+     let mut explored = 0.0_f64;
+     let mut target = pos;
+@@ -2033,6 +2046,13 @@ fn run_session(
+                         }
+                     }
+                 }
++                Behaviour::Clicks | Behaviour::ClicksSurvival => {
++                    if let Some(menu_clicker) = &mut menu_clicker {
++                        for body in menu_clicker.tick(pos, &mut sequence, &bot.clicks) {
++                            send(body);
++                        }
++                    }
++                }
+                 Behaviour::Walk => walk_step(&mut pos, &mut target, spawn, cruise, &mut random),
+                 Behaviour::Roam => {
+                     // On the ground the server chose: the height it gave, which a step leaves alone.
+@@ -2315,6 +2335,8 @@ fn behaviour_of(mode: &str, index: usize) -> Behaviour {
+         "roam" => Behaviour::Roam,
+         "fight" => Behaviour::Fight,
+         "build" => Behaviour::Build,
++        "clicks" => Behaviour::Clicks,
++        "clicks-survival" => Behaviour::ClicksSurvival,
+         "survive" => Behaviour::Survive,
+         "flood-move" => Behaviour::FloodMove,
+         "flood-acks" => Behaviour::FloodAcks,
