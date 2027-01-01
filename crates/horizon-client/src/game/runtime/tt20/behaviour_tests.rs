@@ -10,14 +10,15 @@ use horizon_core::geometry::Vec3;
 use horizon_core::tt20::{self as core, Part};
 use horizon_server_files::tt20::Tt20;
 
-/// Two tick ends 100 ms apart: 10 TPS (the average of 20 and 10 is 15, and the lower counts), and
-/// the 50 ms over a tick's length make one missed tick. Nothing feeds the meter while the test
-/// runs, so every tick after reads the same.
+/// Tick ends 100 ms apart for a whole 40-tick history: 10 TPS, and the 50 ms over a tick's length
+/// make one missed tick. Nothing feeds the meter while the test runs, so every tick after reads
+/// the same.
 fn at_ten_tps() {
     let mut meter = super::METER.lock().unwrap();
     *meter = core::Meter::new();
-    meter.tick(1_000);
-    meter.tick(1_100);
+    for i in 0..=40 {
+        meter.tick(1_000 + i * 100);
+    }
 }
 
 fn all_on() -> Tt20 {

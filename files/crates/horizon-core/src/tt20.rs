@@ -11,8 +11,10 @@
 //! threads too. Everything reads "off" (vanilla) until the dedicated server installs settings.
 //!
 //! The math is tt20's: a timer of `t` ticks becomes `t × TPS / 20` (an int timer rounded up, never
-//! below 1), a per-tick amount becomes `x × 20 / TPS`, and the TPS used is the lower of the last
-//! tick's and the average of the last 40.
+//! below 1), a per-tick amount becomes `x × 20 / TPS`. The TPS used is the average of the last 40
+//! ticks. tt20 takes the lower of that and the last tick's, but then one slow tick (an autosave)
+//! makes the next tick's timers tiny: a bite started right after it is eaten in one tick. The
+//! ticks a slow tick missed are still applied on top, as in tt20.
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -100,7 +102,7 @@ pub fn set_watchdog(on: bool) {
 pub fn watchdog() -> bool {
     WATCHDOG.load(Ordering::Relaxed)
 }
-/// The TPS timers are scaled by: the lower of the last tick's and the 40-tick average, 20 at most.
+/// The TPS timers are scaled by: the average of the last 40 ticks, 20 at most.
 pub fn accurate_tps() -> f64 {
     f64::from_bits(ACCURATE.load(Ordering::Relaxed))
 }
@@ -243,9 +245,11 @@ impl Meter {
         }
         self.history.iter().sum::<f64>() / self.history.len() as f64
     }
-    /// tt20's `getMostAccurateTPS`: the lower of [`Self::tps`] and [`Self::average`].
+    /// The TPS timers are scaled by: [`Self::average`]. tt20's `getMostAccurateTPS` takes the
+    /// lower of that and [`Self::tps`], which lets one slow tick shrink the next tick's timers to a
+    /// single tick (instant eating after an autosave), so it is not used.
     pub fn accurate(&self) -> f64 {
-        self.tps().min(self.average())
+        self.average()
     }
     /// The missed ticks not yet applied, with the fraction carried to the next.
     pub fn all_missed(&self) -> f64 {
@@ -292,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn the_accurate_tps_is_the_lower_of_last_and_average() {
+    fn timers_follow_the_40_tick_average() {
         let mut m = Meter::new();
         m.tick(0);
         for i in 1..=10 {
@@ -300,11 +304,30 @@ mod tests {
         }
         assert_eq!(m.tps(), 10.0);
         // The first entry (no gap yet) counted 20.
-        assert!(m.average() > 10.0);
+        assert_eq!(m.accurate(), m.average());
+        assert!(m.accurate() > 10.0 && m.accurate() < 20.0);
+        // A whole history at 10 TPS reads 10.
+        for i in 11..=60 {
+            m.tick(i * 100);
+        }
         assert_eq!(m.accurate(), 10.0);
-        m.tick(1050);
+        // One fast tick moves it only a little.
+        m.tick(6_050);
         assert_eq!(m.tps(), 20.0);
-        assert!(m.accurate() < 20.0);
+        assert!(m.accurate() < 10.5);
+    }
+
+    #[test]
+    fn one_slow_tick_does_not_shrink_a_timer_to_one_tick() {
+        let mut m = Meter::new();
+        for i in 0..40 {
+            m.tick(i * 50);
+        }
+        // An autosave: one 2-second tick.
+        m.tick(39 * 50 + 2_000);
+        // A bite started in the tick after it must still take most of its 32 ticks.
+        let bite = ticks_at(32, m.accurate());
+        assert!(bite >= 28, "a 32-tick bite right after a slow tick takes {bite} tick(s)");
     }
 
     #[test]

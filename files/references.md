@@ -28,7 +28,8 @@ code for this engine. No code is copied unless the entry says so.
 - Author: snackbag
 - License: none given in the repository, so its code is not reused here
 - What we took: shortening tick-counted timers below 20 TPS and applying missed ticks on top, tt20's TPS
-  measure (the lower of the last tick's TPS and the 40-tick average), its math (`ticks × TPS / 20`, rounded
+  measure (gaps between tick ends over the last 40 ticks; we use their average, not tt20's lower of the
+  last tick and the average), its math (`ticks × TPS / 20`, rounded
   up, at least 1), the list of things it speeds up, each option's default, the block entity mask, and the
   `/tt20`, `tps`, `status`, `toggle` and `reload` commands with tt20's permissions.
 - How: behaviour, written again in Rust for Horizon from what tt20's mixins change. Where tt20 does

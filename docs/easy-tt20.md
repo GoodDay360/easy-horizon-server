@@ -24,7 +24,7 @@ Every other key starts at tt20's own default. Only the dedicated server reads `[
 
 After every tick the server notes the time. The gap between two tick ends (the wait between ticks
 included) is that tick's length, and 1000 / length is its TPS, at most 20. The server keeps the last
-40, and the TPS the timers use is the lower of the last tick's and that average. A tick longer than
+40, and the TPS the timers use is their average. A tick longer than
 50 ms also leaves missed ticks: a 125 ms tick misses 1.5. The whole ones are applied during the next
 tick and the fraction carries over.
 
@@ -97,6 +97,11 @@ parts differ on purpose:
 - **`randomTickSpeed`.** tt20 changes the game rule's value wherever it is read, so `/gamerule
   randomTickSpeed` shows the sped-up value. Here only the random ticks see it.
 - **A timer of 0.** tt20 turns a 0-tick timer into 1. Here a 0 stays 0.
+- **The TPS timers use.** tt20 takes the lower of the last tick's TPS and the 40-tick average. Then one
+  slow tick, such as an autosave, makes every timer that starts in the next tick as short as it can
+  be: a bite started right after it is eaten at once, and an item cooldown or the hurt cooldown lasts a
+  single tick. Here the timers use the 40-tick average, which one slow tick barely moves; the ticks it
+  missed are still made up for.
 - **Block entities.** Moving pistons and shulker box lids tick on their own paths in this server, so
   `block_entity_acceleration` does not speed them up. Potent sulfur geysers are not sped up either.
 - **A paused server.** The meter takes a reading after every turn of the server loop, paused ones too,
